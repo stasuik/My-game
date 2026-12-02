@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// Плитки вкладок «Тип» и «Объекты» создаются из BuildManager.catalog при первом открытии меню:
 /// каждый BuildableItem = одна плитка, клик по ней вызывает BuildManager.SetBuildMode(индекс в каталоге).
 /// Вкладка задаётся полем BuildableItem.category. Заполнить каталог: Construction > Sync Models To Menu.
-/// Количество полос задаётся во вкладке «Сегмент».
+/// Количество полос и бордюр задаются во вкладке «Дорога».
 /// Вариант под VR: вкладки, шрифт от 19, кнопки от 44 единиц канваса.
 /// Иконки: BuildableItem.previewIcon, иначе спрайты Assets/Resources/UI/Icons/{ключ}.png (road, bridge, flyover, tunnel,
 /// parking, lamp, bin, bench, bus, sign, fence, move, trash, anchor). Пока их нет, рисуется кружок с буквой.
@@ -28,7 +28,6 @@ public class BuildMenuPanel : MonoBehaviour
     static readonly Color TileCol = Hex("FFE8CC");
     static readonly Color TileSel = Hex("FFDCB0");
     static readonly Color SegCol = Hex("FFEFD8");
-    static readonly Color ChipCol = Hex("FFF0DC");
     static readonly Color IconBg = Hex("FFF3E2");
     static readonly Color Orange = Hex("FF9F1C");
     static readonly Color Ink = Hex("3B2B1A");
@@ -38,13 +37,12 @@ public class BuildMenuPanel : MonoBehaviour
     static readonly Color DisabledText = Hex("A89B88");
     static readonly Color Clear = new Color(1f, 1f, 1f, 0f);
 
-    // плитка меню: либо объект из каталога, либо заглушка (stubLabel), либо инструмент
+    // Плитка объекта из каталога.
     class Entry
     {
         public string label;
         public string iconKey;
         public BuildableItem item;
-        public string stubLabel;
     }
 
     class Choice
@@ -167,7 +165,7 @@ public class BuildMenuPanel : MonoBehaviour
         AddImage(NewPlaced("HeaderLine", root, 0, HeaderH - 1, W, 1), Line, null, false);
 
         // вкладки
-        string[] tabs = { "Тип", "Сегмент", "Дорога", "Объекты", "Инструменты" };
+        string[] tabs = { "Тип", "Дорога", "Объекты", "Инструменты" };
         float tabW = W / tabs.Length;
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -190,14 +188,13 @@ public class BuildMenuPanel : MonoBehaviour
         // содержимое
         RectTransform content = NewPlaced("Content", root, 0, HeaderH + TabsH, W, ContentH);
         panes.Add(BuildTypePane(content));
-        panes.Add(BuildSegmentPane(content));
         panes.Add(BuildRoadPane(content));
         panes.Add(BuildSidePane(content));
         panes.Add(BuildToolsPane(content));
 
         // статус
         AddImage(NewPlaced("StatusLine", root, 0, H - StatusH, W, 1), Line, null, false);
-        status = Label(root, Pad, H - StatusH, PaneW, StatusH, "Выберите тип объекта или откройте параметры сегмента.", 16, Mute, TextAnchor.MiddleLeft);
+        status = Label(root, Pad, H - StatusH, PaneW, StatusH, "Выберите объект или настройте новую дорогу.", 16, Mute, TextAnchor.MiddleLeft);
         status.resizeTextForBestFit = true;
         status.resizeTextMinSize = 12;
         status.resizeTextMaxSize = 16;
@@ -212,48 +209,30 @@ public class BuildMenuPanel : MonoBehaviour
         }
     }
 
-    // Вкладка «Тип»: все объекты каталога с категорией Roadway + заглушки, для которых ещё нет модели
     RectTransform BuildTypePane(RectTransform content)
     {
         RectTransform pane = NewPane(content, "Pane_Type");
-        List<Entry> entries = CatalogEntries(BuildCategory.Roadway);
-        foreach (string stub in new[] { "Эстакада", "Тоннель", "Парковка" })
-        {
-            if (entries.Exists(e => e.label.ToLowerInvariant() == stub.ToLowerInvariant())) continue;
-            entries.Add(new Entry { label = stub, iconKey = IconKey(stub), stubLabel = stub });
-        }
-        MakeGrid(pane, entries, "Проезжая часть");
-        return pane;
-    }
-
-    RectTransform BuildSegmentPane(RectTransform content)
-    {
-        RectTransform pane = NewPane(content, "Pane_Segment");
-        float rowH = 52f, ctrlRight = PaneW;
-
-        Row(pane, 0, rowH, "Количество полос", null);
-        MakeSegment(pane, 0, ctrlRight, 232, new[] { "1", "2", "3" },
-            (buildManager != null ? buildManager.RoadLanes : 1) - 1, false, "Количество полос", index =>
-            {
-                if (buildManager == null) return;
-                buildManager.SetRoadLanes(index + 1);
-                status.text = "Полос у новой дороги: " + buildManager.RoadLanes;
-            });
-
+        MakeGrid(pane, CatalogEntries(BuildCategory.Roadway), "Проезжая часть");
         return pane;
     }
 
     RectTransform BuildRoadPane(RectTransform content)
     {
         RectTransform pane = NewPane(content, "Pane_Road");
-        MakeCheck(pane, 0, "Тротуар", true);
-        if (buildManager != null)
-            MakeCheck(pane, 64, "Бордюр", buildManager.RoadCurbs, enabled =>
+        if (buildManager == null) return pane;
+
+        Label(pane, 0, 0, 280, 52, "Количество полос", 21, Ink, TextAnchor.MiddleLeft);
+        MakeSegment(pane, 0, PaneW, 232, new[] { "1", "2", "3" },
+            buildManager.RoadLanes - 1, index =>
             {
-                buildManager.SetRoadCurbs(enabled);
-                status.text = enabled ? "Новая дорога с бордюром" : "Новая дорога без бордюра";
+                buildManager.SetRoadLanes(index + 1);
+                status.text = "Полос у новой дороги: " + buildManager.RoadLanes;
             });
-        MakeCheck(pane, 128, "Столбы / фонари", false);
+        MakeCheck(pane, 64, "Бордюр", buildManager.RoadCurbs, enabled =>
+        {
+            buildManager.SetRoadCurbs(enabled);
+            status.text = enabled ? "Новая дорога с бордюром" : "Новая дорога без бордюра";
+        });
         return pane;
     }
 
@@ -274,14 +253,7 @@ public class BuildMenuPanel : MonoBehaviour
         MakeActionTile(pane, 0, 0, tw2, 104, "undo", "Отмена (Undo)", () => TriggerUndo());
         MakeActionTile(pane, tw2 + 16f, 0, tw2, 104, "redo", "Повтор (Redo)", () => TriggerRedo());
 
-        string[,] items = { { "move", "Переместить" }, { "trash", "Удалить" }, { "anchor", "Точка привязки" } };
-        List<Choice> toolGroup = new List<Choice>();
-        float tw = (PaneW - 32f) / 3f;
-        for (int i = 0; i < 3; i++)
-            MakeTile(pane, i * (tw + 16f), 116f, tw, 104,
-                new Entry { label = items[i, 1], iconKey = items[i, 0] }, toolGroup, "Инструменты");
-
-        MakeFlat(pane, "SelectRoad", 0, 232, PaneW, 52, "Редактировать дорогу", 22,
+        MakeFlat(pane, "SelectRoad", 0, 116, PaneW, 52, "Редактировать дорогу", 22,
             Ink, TileCol, Rounded(), () =>
             {
                 var construction = menu.GetComponent<VRConstructionController>();
@@ -304,9 +276,9 @@ public class BuildMenuPanel : MonoBehaviour
         int lanes = road.Lanes;
         bool curbs = road.Curbs;
         Label(roadEditor, 0, 0, PaneW, 52, "Редактировать дорогу", 24, Ink, TextAnchor.MiddleLeft);
-        Row(roadEditor, 64, 52, "Количество полос", null);
+        Label(roadEditor, 0, 64, 280, 52, "Количество полос", 21, Ink, TextAnchor.MiddleLeft);
         MakeSegment(roadEditor, 64, PaneW, 232, new[] { "1", "2", "3" }, lanes - 1,
-            false, "Количество полос", index => lanes = index + 1);
+            index => lanes = index + 1);
         MakeCheck(roadEditor, 128, "Бордюр", curbs, enabled => curbs = enabled);
 
         float width = (PaneW - 16f) / 2f;
@@ -360,10 +332,7 @@ public class BuildMenuPanel : MonoBehaviour
         Tint(b);
         b.onClick.AddListener(() =>
         {
-            // тип и придорожные объекты делят один выбор, инструменты отдельный
-            List<Choice> g = group;
-            if (crumbGroup != "Инструменты") g = pickGroup;
-            ApplyChoice(g, c);
+            ApplyChoice(group, c);
             OnPick(crumbGroup, c);
         });
     }
@@ -390,45 +359,7 @@ public class BuildMenuPanel : MonoBehaviour
         t.raycastTarget = false;
     }
 
-    void Row(RectTransform pane, float y, float h, string main, string sub)
-    {
-        if (sub == null)
-        {
-            Label(pane, 0, y, 280, h, main, 21, Ink, TextAnchor.MiddleLeft);
-            return;
-        }
-        Label(pane, 0, y + 2, 280, 28, main, 21, Ink, TextAnchor.MiddleLeft);
-        Label(pane, 0, y + 30, 280, 20, sub, 15, Faint, TextAnchor.MiddleLeft);
-    }
-
-    void MakeStepper(RectTransform pane, float y, float right, string name, int value)
-    {
-        float w = 200f;
-        RectTransform rt = NewPlaced("Stepper_" + name, pane, right - w, y + 2, w, 48);
-        AddImage(rt, ChipCol, Rounded(), true);
-        Text val = Label(rt, 52, 0, 96, 48, value + " м", 21, Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
-        MakeFlat(rt, "Minus", 0, 0, 52, 48, "-", 28, Faint, Clear, null, () =>
-        {
-            value = Mathf.Max(1, value - 1);
-            val.text = value + " м";
-            Stub(name);
-        });
-        MakeFlat(rt, "Plus", 148, 0, 52, 48, "+", 28, Faint, Clear, null, () =>
-        {
-            value = Mathf.Min(999, value + 1);
-            val.text = value + " м";
-            Stub(name);
-        });
-    }
-
-    void MakeChip(RectTransform pane, float y, float right, float w, string text, Color color, bool strong)
-    {
-        RectTransform rt = NewPlaced("Chip", pane, right - w, y + 6, w, 40);
-        AddImage(rt, ChipCol, Rounded(), false);
-        Label(rt, 0, 0, w, 40, text, 20, color, TextAnchor.MiddleCenter, strong ? FontStyle.Bold : FontStyle.Normal);
-    }
-
-    void MakeSegment(RectTransform pane, float y, float right, float w, string[] labels, int initial, bool filled, string name, System.Action<int> onSelected = null)
+    void MakeSegment(RectTransform pane, float y, float right, float w, string[] labels, int initial, Action<int> onSelected)
     {
         List<Choice> group = new List<Choice>();
         float gap = 8f;
@@ -448,8 +379,8 @@ public class BuildMenuPanel : MonoBehaviour
             Choice c = new Choice
             {
                 label = labels[i], border = border, fill = fill, text = t,
-                fillNormal = SegCol, fillSelected = filled ? Orange : TileSel,
-                textNormal = Mute, textSelected = filled ? Color.white : Ink
+                fillNormal = SegCol, fillSelected = TileSel,
+                textNormal = Mute, textSelected = Ink
             };
             group.Add(c);
 
@@ -460,14 +391,13 @@ public class BuildMenuPanel : MonoBehaviour
             b.onClick.AddListener(() =>
             {
                 ApplyChoice(group, c);
-                if (onSelected != null) onSelected(option);
-                else Stub(name);
+                onSelected(option);
             });
         }
         ApplyChoice(group, group[Mathf.Clamp(initial, 0, group.Count - 1)]);
     }
 
-    void MakeCheck(RectTransform pane, float y, string label, bool on, Action<bool> onChanged = null)
+    void MakeCheck(RectTransform pane, float y, string label, bool on, Action<bool> onChanged)
     {
         RectTransform row = NewPlaced("Check_" + label, pane, 0, y, PaneW, 56);
         AddImage(row, Clear, null, true);
@@ -491,8 +421,7 @@ public class BuildMenuPanel : MonoBehaviour
         {
             on = !on;
             refresh();
-            if (onChanged != null) onChanged(on);
-            else Stub(label);
+            onChanged(on);
         });
     }
 
@@ -526,45 +455,19 @@ public class BuildMenuPanel : MonoBehaviour
 
     void OnPick(string group, Choice c)
     {
+        int index = buildManager != null && buildManager.catalog != null
+            ? buildManager.catalog.IndexOf(c.entry.item) : -1;
+        if (index < 0)
+        {
+            status.text = "Объект больше недоступен в каталоге.";
+            return;
+        }
+
+        buildManager.SetBuildMode(index);
         crumb.text = group + " > " + c.label;
-        if (group == "Инструменты")
-        {
-            Stub(c.label);
-            return;
-        }
-
-        if (buildManager == null || buildManager.catalog == null)
-        {
-            Stub(c.label);
-            return;
-        }
-
-        BuildableItem item = c.entry.item;
-        bool isStub = false;
-        if (item == null && c.entry.stubLabel != null)
-        {
-            // модели ещё нет: подставляем простую форму из кубов, в каталоге она остаётся до конца игры
-            item = StubBuildItems.Create(c.entry.stubLabel);
-            if (item != null)
-            {
-                buildManager.catalog.Add(item);
-                c.entry.item = item;
-                isStub = true;
-            }
-        }
-
-        int index = item != null ? buildManager.catalog.IndexOf(item) : -1;
-        if (index >= 0)
-        {
-            buildManager.SetBuildMode(index);
-            status.text = (isStub ? "Заглушка в игре: " : "В игре выбрано: ") + item.itemName + ". Закройте панель и стройте.";
-            VRConstructionController construction = menu.GetComponent<VRConstructionController>();
-            if (construction != null) construction.PrepareForSelection();
-        }
-        else
-        {
-            Stub(c.label);
-        }
+        status.text = "Выбрано: " + c.label + ". Закройте панель и стройте.";
+        var construction = menu.GetComponent<VRConstructionController>();
+        if (construction != null) construction.PrepareForSelection();
     }
 
     // ---------- каталог -> плитки ----------
@@ -576,7 +479,7 @@ public class BuildMenuPanel : MonoBehaviour
         if (buildManager == null || buildManager.catalog == null) return list;
         foreach (BuildableItem it in buildManager.catalog)
         {
-            if (it == null || it.ResolvedCategory != category) continue;
+            if (it == null || it.finalPrefab == null || it.ResolvedCategory != category) continue;
             string label = string.IsNullOrEmpty(it.itemName) ? it.name : it.itemName;
             list.Add(new Entry { label = label, iconKey = IconKey(label), item = it });
         }
@@ -642,11 +545,6 @@ public class BuildMenuPanel : MonoBehaviour
             show();
         });
         show();
-    }
-
-    void Stub(string what)
-    {
-        if (status != null) status.text = "Заглушка: «" + what + "» пока не влияет на постройку.";
     }
 
     // ---------- UI-хелперы ----------

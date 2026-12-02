@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using RoadBuilder.Core.History;
 
 // The centerline stays fixed; only the cross section changes when the road is edited.
@@ -40,6 +41,13 @@ public sealed class RoadCarriageway : MonoBehaviour
         segment = roadSegment;
         roadCollider = gameObject.AddComponent<MeshCollider>();
         roadCollider.sharedMesh = mesh;
+
+        // Only placed roads have a collider and can be targeted by the teleport ray.
+        var teleportArea = gameObject.AddComponent<TeleportationArea>();
+        teleportArea.interactionLayers = 1 << 31; // XRI's Teleport interaction layer.
+        teleportArea.matchDirectionalInput = false;
+        teleportArea.filterSelectionByHitNormal = true;
+        teleportArea.upNormalToleranceDegrees = 30f;
     }
 
     public bool ApplySettings(int lanes, bool curbs, IHistoryManager history = null)
