@@ -14,6 +14,13 @@ public class BuildManager : MonoBehaviour
         RoadLanes = Mathf.Clamp(count, 1, 3);
     }
 
+    public bool RoadCurbs { get; private set; }
+
+    public void SetRoadCurbs(bool enabled)
+    {
+        RoadCurbs = enabled;
+    }
+
     private int currentIndex = 0;
 
     public BuildableItem CurrentItem
@@ -21,7 +28,10 @@ public class BuildManager : MonoBehaviour
         get
         {
             if (catalog != null && catalog.Count > 0 && currentIndex < catalog.Count)
-                return catalog[currentIndex];
+            {
+                BuildableItem item = catalog[currentIndex];
+                return RoadCurbs && item != null && item.curbVariant != null ? item.curbVariant : item;
+            }
             return null;
         }
     }

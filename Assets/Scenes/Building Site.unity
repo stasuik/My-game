@@ -8565,7 +8565,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   catalog:
-  - {fileID: 11400000, guid: b147e8a51d026ea47a12c938e9c93231, type: 2}
+  - {fileID: 11400000, guid: b078a653255ef1e41a96d36ae74cfbdd, type: 2}
   - {fileID: 11400000, guid: 21f6a66026a358142b066732570aff53, type: 2}
   - {fileID: 11400000, guid: 5882899d21ef67e42b3a362a15356e0a, type: 2}
   - {fileID: 11400000, guid: a3b4c43da557834478cd10492cb08d45, type: 2}
@@ -8573,8 +8573,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 36f33567d5e9bbf4295ca672a45099a4, type: 2}
   - {fileID: 11400000, guid: 08fa3499825cc224295be6854159e1ad, type: 2}
   - {fileID: 11400000, guid: 8b695810f1622ec41a4875cc567bf057, type: 2}
-  - {fileID: 11400000, guid: b078a653255ef1e41a96d36ae74cfbdd, type: 2}
-  - {fileID: 11400000, guid: 360597c8713adb7499d6c3aad3a8a0f9, type: 2}
   - {fileID: 11400000, guid: 8c7842a1f59361c40be12802d9f92353, type: 2}
   - {fileID: 11400000, guid: 4a28a08429d84404a9f075606a00811c, type: 2}
   - {fileID: 11400000, guid: bb737b1fd0ec5494a8f238546e9442ff, type: 2}

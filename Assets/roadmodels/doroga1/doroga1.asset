@@ -12,11 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1d5ec8b032e5a914bbdf800ac38f341a, type: 3}
   m_Name: doroga1
   m_EditorClassIdentifier: 
-  itemName: "\u0414\u043E\u0440\u043E\u0433\u0430 1"
+  itemName: "\u0414\u043E\u0440\u043E\u0433\u0430"
   previewIcon: {fileID: 21300000, guid: 43ddbb9b50a99cb4699b9ac0387c4643, type: 3}
   category: 1
   finalPrefab: {fileID: 919132149155446097, guid: 1be3cf4e16f19a24ca78fad9bbddbce0, type: 3}
   ghostPrefab: {fileID: 919132149155446097, guid: 1be3cf4e16f19a24ca78fad9bbddbce0, type: 3}
+  curbVariant: {fileID: 11400000, guid: 360597c8713adb7499d6c3aad3a8a0f9, type: 2}
   isSplineType: 1
   stretchWithController: 1
   bendSourceMesh: 1

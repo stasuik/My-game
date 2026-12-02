@@ -227,16 +227,10 @@ public class BuildMenuPanel : MonoBehaviour
     RectTransform BuildSegmentPane(RectTransform content)
     {
         RectTransform pane = NewPane(content, "Pane_Segment");
-        float rowH = 52f, step = 58f, ctrlRight = PaneW;
+        float rowH = 52f, ctrlRight = PaneW;
 
-        Row(pane, 0 * step, rowH, "Длина", null);
-        MakeStepper(pane, 0 * step, ctrlRight, "Длина", 48);
-
-        Row(pane, 1 * step, rowH, "Ширина", null);
-        MakeStepper(pane, 1 * step, ctrlRight, "Ширина", 7);
-
-        Row(pane, 2 * step, rowH, "Количество полос", null);
-        MakeSegment(pane, 2 * step, ctrlRight, 232, new[] { "1", "2", "3" },
+        Row(pane, 0, rowH, "Количество полос", null);
+        MakeSegment(pane, 0, ctrlRight, 232, new[] { "1", "2", "3" },
             (buildManager != null ? buildManager.RoadLanes : 1) - 1, false, "Количество полос", index =>
             {
                 if (buildManager == null) return;
@@ -244,14 +238,6 @@ public class BuildMenuPanel : MonoBehaviour
                 status.text = "Полос у новой дороги: " + buildManager.RoadLanes;
             });
 
-        Row(pane, 3 * step, rowH, "Высота", "для моста / эстакады");
-        MakeChip(pane, 3 * step, ctrlRight, 130, "- м", Faint, false);
-
-        Row(pane, 4 * step, rowH, "Направление", "авто, по протягиванию");
-        MakeChip(pane, 4 * step, ctrlRight, 150, "СВ, 42°", Ink, true);
-
-        Row(pane, 5 * step, rowH, "Тип покрытия", null);
-        MakeSegment(pane, 5 * step, ctrlRight, 300, new[] { "Бетон", "Асфальт", "..." }, 0, true, "Тип покрытия");
         return pane;
     }
 
@@ -259,7 +245,12 @@ public class BuildMenuPanel : MonoBehaviour
     {
         RectTransform pane = NewPane(content, "Pane_Road");
         MakeCheck(pane, 0, "Тротуар", true);
-        MakeCheck(pane, 64, "Бордюр", false);
+        if (buildManager != null)
+            MakeCheck(pane, 64, "Бордюр", buildManager.RoadCurbs, enabled =>
+            {
+                buildManager.SetRoadCurbs(enabled);
+                status.text = enabled ? "Новая дорога с бордюром" : "Новая дорога без бордюра";
+            });
         MakeCheck(pane, 128, "Столбы / фонари", false);
         return pane;
     }
@@ -425,7 +416,7 @@ public class BuildMenuPanel : MonoBehaviour
         ApplyChoice(group, group[Mathf.Clamp(initial, 0, group.Count - 1)]);
     }
 
-    void MakeCheck(RectTransform pane, float y, string label, bool on)
+    void MakeCheck(RectTransform pane, float y, string label, bool on, Action<bool> onChanged = null)
     {
         RectTransform row = NewPlaced("Check_" + label, pane, 0, y, PaneW, 56);
         AddImage(row, Clear, null, true);
@@ -449,7 +440,8 @@ public class BuildMenuPanel : MonoBehaviour
         {
             on = !on;
             refresh();
-            Stub(label);
+            if (onChanged != null) onChanged(on);
+            else Stub(label);
         });
     }
 

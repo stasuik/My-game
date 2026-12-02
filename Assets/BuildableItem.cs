@@ -22,6 +22,8 @@ public class BuildableItem : ScriptableObject
     [Header("Prefabs")]
     public GameObject finalPrefab;
     public GameObject ghostPrefab;
+    [Tooltip("Optional alternate road model and placement settings when curbs are enabled.")]
+    public BuildableItem curbVariant;
 
     [Header("Режим постройки")]
     public bool isSplineType = false;       // true: протягивание (дорога, мост), false: ставится в одну точку
