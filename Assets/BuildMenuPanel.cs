@@ -59,6 +59,7 @@ public class BuildMenuPanel : MonoBehaviour
     BuildManager buildManager;
     VRMenuController menu;
     Font font;
+    RectTransform toolsActions, roadEditor;
     Text crumb, status;
     Image tabLine;
     readonly List<RectTransform> panes = new List<RectTransform>();
@@ -111,6 +112,7 @@ public class BuildMenuPanel : MonoBehaviour
 
     void OnDisable()
     {
+        ClearRoadEditor();
         if (subscribedHistory == null) return;
         subscribedHistory.OnHistoryChanged -= UpdateHistoryButtons;
         subscribedHistory = null;
@@ -265,7 +267,9 @@ public class BuildMenuPanel : MonoBehaviour
 
     RectTransform BuildToolsPane(RectTransform content)
     {
-        RectTransform pane = NewPane(content, "Pane_Tools");
+        RectTransform toolsPane = NewPane(content, "Pane_Tools");
+        RectTransform pane = NewPlaced("Actions", toolsPane, 0, 0, PaneW, ContentH);
+        toolsActions = pane;
         float tw2 = (PaneW - 16f) / 2f;
         MakeActionTile(pane, 0, 0, tw2, 104, "undo", "Отмена (Undo)", () => TriggerUndo());
         MakeActionTile(pane, tw2 + 16f, 0, tw2, 104, "redo", "Повтор (Redo)", () => TriggerRedo());
@@ -276,7 +280,54 @@ public class BuildMenuPanel : MonoBehaviour
         for (int i = 0; i < 3; i++)
             MakeTile(pane, i * (tw + 16f), 116f, tw, 104,
                 new Entry { label = items[i, 1], iconKey = items[i, 0] }, toolGroup, "Инструменты");
-        return pane;
+
+        MakeFlat(pane, "SelectRoad", 0, 232, PaneW, 52, "Редактировать дорогу", 22,
+            Ink, TileCol, Rounded(), () =>
+            {
+                var construction = menu.GetComponent<VRConstructionController>();
+                if (construction == null) return;
+                menu.CloseMenu();
+                construction.BeginRoadSelection();
+                RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Наведитесь на дорогу и нажмите курок", 4f);
+            });
+        return toolsPane;
+    }
+
+    public void EditRoad(RoadCarriageway road)
+    {
+        ClearRoadEditor();
+        if (road == null || toolsActions == null) return;
+        SelectTab(panes.IndexOf((RectTransform)toolsActions.parent));
+        toolsActions.gameObject.SetActive(false);
+
+        roadEditor = NewPlaced("RoadEditor", toolsActions.parent, 0, 0, PaneW, ContentH);
+        int lanes = road.Lanes;
+        bool curbs = road.Curbs;
+        Label(roadEditor, 0, 0, PaneW, 52, "Редактировать дорогу", 24, Ink, TextAnchor.MiddleLeft);
+        Row(roadEditor, 64, 52, "Количество полос", null);
+        MakeSegment(roadEditor, 64, PaneW, 232, new[] { "1", "2", "3" }, lanes - 1,
+            false, "Количество полос", index => lanes = index + 1);
+        MakeCheck(roadEditor, 128, "Бордюр", curbs, enabled => curbs = enabled);
+
+        float width = (PaneW - 16f) / 2f;
+        MakeFlat(roadEditor, "ApplyRoad", 0, 200, width, 52, "Применить", 22,
+            Ink, TileSel, Rounded(), () =>
+            {
+                bool changed = road != null && road.ApplySettings(lanes, curbs);
+                ClearRoadEditor();
+                status.text = changed ? "Настройки дороги применены" : "Нет изменений";
+            });
+        MakeFlat(roadEditor, "CancelRoad", width + 16f, 200, width, 52, "Отмена", 22,
+            Ink, TileCol, Rounded(), ClearRoadEditor);
+    }
+
+    private void ClearRoadEditor()
+    {
+        if (roadEditor == null) return;
+        roadEditor.gameObject.SetActive(false);
+        Destroy(roadEditor.gameObject);
+        roadEditor = null;
+        toolsActions.gameObject.SetActive(true);
     }
 
     // ---------- элементы ----------

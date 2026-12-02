@@ -14,6 +14,7 @@ public class VRRoadBuilder : MonoBehaviour
     private GameObject ghostContainer;
     private GameObject stretchGhost;
     private RoadArc arcGhost;
+    private RoadCarriageway carriagewayGhost;
     private BuildableItem stretchGhostItem;
     private int stretchGhostLanes;
 
@@ -343,6 +344,15 @@ public class VRRoadBuilder : MonoBehaviour
         Vector3 direction = end - start;
         if (direction.sqrMagnitude < 0.0001f) return null;
 
+        if (item.useCarriageway)
+        {
+            var road = CreateCarriageway(parent, isGhost);
+            road.SetPath(start, direction, direction.magnitude, 0f, lanesCount, item.carriagewayCurbs,
+                out Vector3 endPosition, out Vector3 endForward);
+            if (!isGhost) AttachCarriageway(road, start, endPosition, direction.normalized, endForward, lanesCount);
+            return road.gameObject;
+        }
+
         GameObject seg = CreateSegmentModel(prefab, item, parent, lanesCount);
         HideUnusedSegmentMeshes(seg, item);
 
@@ -429,6 +439,7 @@ public class VRRoadBuilder : MonoBehaviour
 
     public float GetLaneWidth(BuildableItem item)
     {
+        if (item.useCarriageway) return RoadCarriageway.LaneWidth;
         GameObject prefab = item.finalPrefab;
         if (prefab == null || !TryGetSegmentBounds(prefab, item, out Bounds bounds)) return 0f;
         int across = GetTransverseAxis(item);
@@ -462,6 +473,19 @@ public class VRRoadBuilder : MonoBehaviour
             ClearGhostRoad();
             if (startTarget != null && (!startTarget.Available || !startTarget.MatchesEnd(start, forward)))
                 return;
+        }
+
+        if (item.useCarriageway)
+        {
+            RoadCarriageway road = preview ? GetCarriagewayGhost() : CreateCarriageway(null, false);
+            road.SetPath(start, forward, length, angle, lanes, item.carriagewayCurbs,
+                out Vector3 roadEnd, out Vector3 roadTangent);
+            if (preview) return;
+            RoadSegment built = AttachCarriageway(road, start, roadEnd, forward, roadTangent, lanes);
+            if (built.StartPoint.Connect(startTarget))
+                built.CloseSeam(built.StartPoint, startTarget);
+            UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(road.gameObject, "Дорога"));
+            return;
         }
 
         RoadArc arc = preview ? arcGhost : null;
@@ -509,8 +533,42 @@ public class VRRoadBuilder : MonoBehaviour
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(arc.gameObject, item.itemName));
     }
 
+    private static RoadCarriageway CreateCarriageway(Transform parent, bool preview)
+    {
+        var root = new GameObject(preview ? "[GHOST_ROAD]" : "Road", typeof(RoadCarriageway));
+        root.transform.SetParent(parent, false);
+        return root.GetComponent<RoadCarriageway>();
+    }
+
+    private RoadCarriageway GetCarriagewayGhost()
+    {
+        if (carriagewayGhost != null) return carriagewayGhost;
+        ClearGhostRoad();
+        carriagewayGhost = CreateCarriageway(null, true);
+        ghostContainer = carriagewayGhost.gameObject;
+        return carriagewayGhost;
+    }
+
+    private static RoadSegment AttachCarriageway(RoadCarriageway road, Vector3 start, Vector3 end,
+        Vector3 startForward, Vector3 endForward, int lanes)
+    {
+        var segment = road.gameObject.AddComponent<RoadSegment>();
+        segment.Initialize(start, end, startForward, endForward, lanes);
+        road.Attach(segment);
+        return segment;
+    }
+
     public void DrawStretchGhost(Vector3 start, Vector3 end, BuildableItem item, int lanesCount)
     {
+        if (item.useCarriageway)
+        {
+            Vector3 direction = end - start;
+            if (direction.sqrMagnitude < 0.0001f) return;
+            GetCarriagewayGhost().SetPath(start + Vector3.up * item.heightOffset, direction,
+                direction.magnitude, 0f, lanesCount, item.carriagewayCurbs, out _, out _);
+            return;
+        }
+
         GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
         if (prefab == null) return;
         if (stretchGhost == null || stretchGhostItem != item || stretchGhostLanes != lanesCount)
@@ -632,6 +690,7 @@ public class VRRoadBuilder : MonoBehaviour
         ghostContainer = null;
         stretchGhost = null;
         arcGhost = null;
+        carriagewayGhost = null;
         stretchGhostItem = null;
         ShowSnapIndicator(null);
     }

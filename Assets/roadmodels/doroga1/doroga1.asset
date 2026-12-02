@@ -20,6 +20,7 @@ MonoBehaviour:
   curbVariant: {fileID: 11400000, guid: 360597c8713adb7499d6c3aad3a8a0f9, type: 2}
   isSplineType: 1
   stretchWithController: 1
+  useCarriageway: 1
   bendSourceMesh: 1
   segmentAxis: 1
   deckMeshObject: Cube

@@ -23,6 +23,7 @@ public class VRConstructionController : MonoBehaviour
     private ConstructionState currentState = ConstructionState.Idle;
     private List<Vector3> buildPoints = new List<Vector3>();
     private bool wasTriggerPressedLastFrame = false;
+    private bool selectingRoadToEdit;
     private float initialBuildHeight = 0f;
     private Vector3 lastValidHitPoint;
     private const float MinStretchLength = 2f;
@@ -136,6 +137,7 @@ public class VRConstructionController : MonoBehaviour
             else roadBuilder.ClearGhostRoad();
             ClearSingleGhost();
             singleRotationOffset = 0f;
+            selectingRoadToEdit = false;
             wasTriggerPressedLastFrame = isTriggerHeld;
             return;
         }
@@ -145,6 +147,29 @@ public class VRConstructionController : MonoBehaviour
             wasTriggerPressedLastFrame = isTriggerHeld;
             if (isTriggerHeld) return;
             waitForTriggerRelease = false;
+        }
+
+        if (selectingRoadToEdit)
+        {
+            bool pressed = isTriggerHeld && !wasTriggerPressedLastFrame;
+            wasTriggerPressedLastFrame = isTriggerHeld;
+            if (pressed)
+            {
+                var ray = new Ray(handTransform.position, handTransform.forward);
+                RoadCarriageway road = null;
+                if (Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    road = hit.collider.GetComponentInParent<RoadCarriageway>();
+                if (road != null)
+                {
+                    selectingRoadToEdit = false;
+                    waitForTriggerRelease = true;
+                    menuController.OpenRoadEditor(road);
+                }
+                else
+                    RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Наведитесь на полотно обычной дороги");
+            }
+            return;
         }
 
         BuildableItem currentItem = buildManager.CurrentItem;
@@ -396,7 +421,7 @@ public class VRConstructionController : MonoBehaviour
         float lateral = Vector3.Dot(movement, right);
         float steering = Mathf.Sign(lateral) * Mathf.Max(0f, Mathf.Abs(lateral) - TurnDeadZone);
         // Leave a positive inner radius even for the widest road.
-        float minimumRadius = stretchLaneWidth * stretchLanes * 0.75f;
+        float minimumRadius = stretchLaneWidth * (stretchItem.useCarriageway ? 3 : stretchLanes) * 0.75f;
         float maxAngle = Mathf.Min(MaxTurnDegrees, stretchLength /
             Mathf.Max(minimumRadius, 0.01f) * Mathf.Rad2Deg);
         stretchAngle = stretchLaneWidth > 0f ?
@@ -455,8 +480,15 @@ public class VRConstructionController : MonoBehaviour
     }
 
     // Ignore the menu click until the trigger has been released.
+    public void BeginRoadSelection()
+    {
+        PrepareForSelection();
+        selectingRoadToEdit = true;
+    }
+
     public void PrepareForSelection()
     {
+        selectingRoadToEdit = false;
         CancelConstruction();
         ClearSingleGhost();
         singleRotationOffset = 0f;
