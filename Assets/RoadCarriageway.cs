@@ -18,20 +18,51 @@ public sealed class RoadCarriageway : MonoBehaviour
     private Vector3 right;
     private float length;
     private float radians;
+    private const float SampleSpacing = 0.5f;
+    private readonly List<float> heights = new List<float>();
     private Mesh mesh;
     private Material[] materials;
     private MeshCollider roadCollider;
     private RoadSegment segment;
 
     public void SetPath(Vector3 start, Vector3 direction, float distance, float angle,
-        int lanes, bool curbs, out Vector3 end, out Vector3 endForward)
+        int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
+        System.Func<Vector3, float> groundHeight = null, float? endHeight = null)
     {
         transform.position = start;
         forward = direction.normalized;
         right = Vector3.Cross(Vector3.up, forward).normalized;
-        length = distance;
+        length = Mathf.Max(0.0001f, distance);
         radians = angle * Mathf.Deg2Rad;
+        heights.Clear();
+        if (groundHeight != null)
+        {
+            int sections = Mathf.Max(1, Mathf.CeilToInt(length / SampleSpacing));
+            for (int i = 0; i <= sections; i++)
+            {
+                Sample(length * i / sections, out Vector3 point, out _, out _);
+                heights.Add(groundHeight(start + point) - start.y);
+            }
+
+            // Light smoothing; blend back to fixed connection heights near the ends.
+            float startCorrection = -heights[0];
+            float endCorrection = endHeight.HasValue ? endHeight.Value - start.y - heights[sections] : 0f;
+            float previous = heights[0];
+            for (int i = 1; i < sections; i++)
+            {
+                float current = heights[i];
+                float distanceAlong = length * i / sections;
+                float blendLength = Mathf.Min(2f, length * 0.5f);
+                heights[i] = (previous + 2f * current + heights[i + 1]) * 0.25f
+                    + startCorrection * (1f - Mathf.Clamp01(distanceAlong / blendLength))
+                    + endCorrection * (1f - Mathf.Clamp01((length - distanceAlong) / blendLength));
+                previous = current;
+            }
+            heights[0] = 0f;
+            heights[sections] += endCorrection;
+        }
         Sample(length, out Vector3 center, out _, out endForward);
+        if (heights.Count > 0) center.y = heights[heights.Count - 1];
         end = start + center;
         Rebuild(lanes, curbs);
     }
@@ -150,14 +181,23 @@ public sealed class RoadCarriageway : MonoBehaviour
     private void AddStrip(List<Vector3> vertices, List<int> triangles, float from, float to,
         float left, float leftHeight, float rightOffset, float rightHeight)
     {
-        int sections = Mathf.Max(1, Mathf.CeilToInt((to - from) / 0.5f));
-        for (int section = 0; section <= sections; section++)
+        int sections = Mathf.Max(1, Mathf.CeilToInt(length / SampleSpacing));
+        int first = Mathf.FloorToInt(from / length * sections) + 1;
+        int last = Mathf.CeilToInt(to / length * sections) - 1;
+        for (int section = first - 1; section <= last + 1; section++)
         {
-            Sample(Mathf.Lerp(from, to, (float)section / sections), out Vector3 center, out Vector3 across, out _);
+            float distance = section == first - 1 ? from : section == last + 1 ? to : length * section / sections;
+            Sample(distance, out Vector3 center, out Vector3 across, out _);
+            if (heights.Count > 0)
+            {
+                float index = distance / length * sections;
+                int lower = Mathf.Clamp(Mathf.FloorToInt(index), 0, sections - 1);
+                center.y = Mathf.Lerp(heights[lower], heights[lower + 1], index - lower);
+            }
             int i = vertices.Count;
             vertices.Add(center + across * left + Vector3.up * leftHeight);
             vertices.Add(center + across * rightOffset + Vector3.up * rightHeight);
-            if (section == 0) continue;
+            if (section == first - 1) continue;
             triangles.Add(i - 2);
             triangles.Add(i);
             triangles.Add(i - 1);

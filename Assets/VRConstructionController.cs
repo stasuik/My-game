@@ -444,10 +444,19 @@ public class VRConstructionController : MonoBehaviour
         Vector3 origin = buildPoints[0];
         Vector3 worldStart = origin + offset;
         lastValidHitPoint = origin + stretchForward * length;
-        endSnap = roadBuilder.FindNearestSnapPoint(lastValidHitPoint + offset, startSnap,
-            worldStart, stretchForward, candidate =>
+        Vector3 snapPosition = lastValidHitPoint + offset;
+        bool followsTerrain = stretchItem.useCarriageway;
+        if (followsTerrain)
+            snapPosition.y = roadBuilder.SampleCarriagewayHeight(snapPosition, stretchItem.heightOffset);
+        endSnap = roadBuilder.FindNearestSnapPoint(snapPosition, startSnap,
+            followsTerrain ? (Vector3?)null : worldStart, stretchForward, candidate =>
             {
                 Vector3 delta = candidate.Position - worldStart;
+                if (followsTerrain)
+                {
+                    if (!SnapPoint.HasMatchingAxis(stretchForward, -candidate.Forward)) return false;
+                    delta = Vector3.ProjectOnPlane(delta, Vector3.up);
+                }
                 float axialLength = Vector3.Dot(delta, stretchForward);
                 return axialLength >= MinStretchLength - 0.001f && axialLength <= MaxStretchLength + 0.001f &&
                     (delta - stretchForward * axialLength).sqrMagnitude <= 0.000001f;
@@ -459,7 +468,7 @@ public class VRConstructionController : MonoBehaviour
 
         if (preview)
         {
-            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes);
+            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes, endSnap);
             roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
         }
     }

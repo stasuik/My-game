@@ -32,6 +32,32 @@ namespace Tests.Editor
             }
         }
 
+        [TestCase(0f)]
+        [TestCase(35f)]
+        public void RoadFollowsHillWhileKeepingConnectionHeights(float angle)
+        {
+            var root = new GameObject("Test terrain road");
+            try
+            {
+                var road = root.AddComponent<RoadCarriageway>();
+                Vector3 start = new Vector3(0f, 1f, 0f);
+                road.SetPath(start, Vector3.forward, 10f, angle, 2, true,
+                    out Vector3 end, out _, point => 3f + Mathf.Sin(point.z * 0.3f), 2f);
+                Mesh mesh = root.GetComponent<MeshFilter>().sharedMesh;
+                Vector3[] vertices = mesh.vertices;
+
+                Assert.That(vertices[0].y, Is.EqualTo(0f).Within(0.001f));
+                Assert.That(vertices[20].y, Is.GreaterThan(2.9f));
+                Assert.That(vertices[20].y, Is.EqualTo(vertices[21].y));
+                Assert.That(vertices[40].y, Is.EqualTo(1f).Within(0.001f));
+                Assert.That(end.y, Is.EqualTo(2f).Within(0.001f));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
         [Test]
         public void EditingCurveKeepsSnapPointsAndSupportsUndoRedo()
         {
