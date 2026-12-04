@@ -8,6 +8,7 @@ using RoadBuilder.Core.History;
 public sealed class RoadCarriageway : MonoBehaviour
 {
     public const float LaneWidth = 3.5f;
+    private const float DeckThickness = 0.24f;
     private const float CurbWidth = 0.18f;
     private const float CurbHeight = 0.12f;
 
@@ -135,6 +136,12 @@ public sealed class RoadCarriageway : MonoBehaviour
         var curbFaces = new List<int>();
         float halfWidth = Lanes * LaneWidth * 0.5f;
         AddStrip(vertices, asphalt, 0, length, -halfWidth, 0, halfWidth, 0);
+        float deckEdge = halfWidth + (Curbs ? CurbWidth : 0f);
+        AddStrip(vertices, asphalt, 0, length, -deckEdge, -DeckThickness, -deckEdge, 0);
+        AddStrip(vertices, asphalt, 0, length, deckEdge, 0, deckEdge, -DeckThickness);
+        AddStrip(vertices, asphalt, 0, length, deckEdge, -DeckThickness, -deckEdge, -DeckThickness);
+        AddDeckEnd(vertices, asphalt, 0, -deckEdge, deckEdge);
+        AddDeckEnd(vertices, asphalt, length, deckEdge, -deckEdge);
 
         for (int lane = 1; lane < Lanes; lane++)
         {
@@ -176,6 +183,27 @@ public sealed class RoadCarriageway : MonoBehaviour
             foreach (SnapPoint end in new[] { segment.StartPoint, segment.EndPoint })
                 if (end.ConnectedTo != null) segment.CloseSeam(end, end.ConnectedTo);
         }
+    }
+
+    private void AddDeckEnd(List<Vector3> vertices, List<int> triangles, float distance,
+        float firstOffset, float secondOffset)
+    {
+        Sample(distance, out Vector3 center, out Vector3 across, out _);
+        if (heights.Count > 0) center.y = distance == 0 ? heights[0] : heights[heights.Count - 1];
+
+        Vector3 first = center + across * firstOffset;
+        Vector3 second = center + across * secondOffset;
+        int index = vertices.Count;
+        vertices.Add(first);
+        vertices.Add(second);
+        vertices.Add(first - Vector3.up * DeckThickness);
+        vertices.Add(second - Vector3.up * DeckThickness);
+        triangles.Add(index);
+        triangles.Add(index + 1);
+        triangles.Add(index + 2);
+        triangles.Add(index + 1);
+        triangles.Add(index + 3);
+        triangles.Add(index + 2);
     }
 
     private void AddStrip(List<Vector3> vertices, List<int> triangles, float from, float to,

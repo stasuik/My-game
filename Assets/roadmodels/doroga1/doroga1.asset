@@ -27,7 +27,7 @@ MonoBehaviour:
   hiddenMeshObject: Plane
   snapToTerrain: 1
   stepDistance: 15
-  heightOffset: 0.04
+  heightOffset: 0.22
   rotationOffset: {x: 0, y: 0, z: 0}
   requireRoadProximity: 0
   maxRoadDistance: 5
