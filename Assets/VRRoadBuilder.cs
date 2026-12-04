@@ -654,11 +654,6 @@ public class VRRoadBuilder : MonoBehaviour
     {
         ClearGhostRoad();
         if (points.Count < 2 || item.finalPrefab == null) return null;
-        if (item.useCarriageway)
-        {
-            firstDirection = Vector3.ProjectOnPlane(firstDirection, Vector3.up);
-            lastDirection = Vector3.ProjectOnPlane(lastDirection, Vector3.up);
-        }
         if ((startTarget != null && !startTarget.Available) || (endTarget != null && !endTarget.Available))
             return null;
 
