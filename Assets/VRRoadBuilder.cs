@@ -587,11 +587,11 @@ public class VRRoadBuilder : MonoBehaviour
 
     public void DrawStretchGhost(Vector3 start, Vector3 end, BuildableItem item, int lanesCount, SnapPoint endSnap = null)
     {
+        Vector3 offset = Vector3.up * item.heightOffset;
         if (item.useCarriageway)
         {
             Vector3 direction = end - start;
             if (direction.sqrMagnitude < 0.0001f) return;
-            Vector3 offset = Vector3.up * item.heightOffset;
             SetStraightCarriagewayPath(GetCarriagewayGhost(), start + offset, end + offset,
                 item, lanesCount, endSnap != null ? (float?)endSnap.Position.y : null, out _, out _);
             return;
@@ -609,7 +609,6 @@ public class VRRoadBuilder : MonoBehaviour
             return;
         }
 
-        Vector3 offset = Vector3.up * item.heightOffset;
         PositionSegment(stretchGhost, prefab, item, start + offset, end + offset);
     }
 
