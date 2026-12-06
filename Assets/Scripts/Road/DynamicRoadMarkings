@@ -1,0 +1,118 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace RoadBuilderVR.Road
+{
+    public class DynamicRoadMarkings : MonoBehaviour
+    {
+        [System.Serializable]
+        public struct LaneUVPreset
+        {
+            [Range(1, 3)] public int laneCount;
+            public Vector2 tiling;
+            public Vector2 offset;
+        }
+
+        [Header("Разметка полотна (UV без создания новых материалов)")]
+        [SerializeField] private Renderer roadRenderer;
+        [SerializeField] private string texturePropertyName = "_MainTex";
+        [SerializeField] private LaneUVPreset[] uvPresets = new LaneUVPreset[]
+        {
+            new LaneUVPreset { laneCount = 1, tiling = new Vector2(1f, 1f), offset = Vector2.zero },
+            new LaneUVPreset { laneCount = 2, tiling = new Vector2(2f, 1f), offset = Vector2.zero },
+            new LaneUVPreset { laneCount = 3, tiling = new Vector2(3f, 1f), offset = Vector2.zero }
+        };
+
+        [Header("Стрелки направления перед перекрёстками")]
+        [SerializeField] private GameObject arrowPrefab;
+        [SerializeField] private Transform arrowsContainer;
+        [SerializeField] private float laneWidth = 3.5f;
+        [SerializeField] private float arrowHeightOffset = 0.02f;
+        [SerializeField] private float distanceBeforeIntersection = 4f;
+
+        private MaterialPropertyBlock _propBlock;
+        private int _stPropertyId;
+        private readonly List<GameObject> _spawnedArrows = new List<GameObject>();
+        private int _currentLanes = 1;
+
+        private void Awake()
+        {
+            _propBlock = new MaterialPropertyBlock();
+            _stPropertyId = Shader.PropertyToID(texturePropertyName + "_ST");
+
+            if (roadRenderer == null)
+                roadRenderer = GetComponent<Renderer>();
+        }
+
+        /// <summary>
+        /// Вызывать при смене количества полос (1, 2 или 3).
+        /// </summary>
+        public void SetLaneCount(int lanes)
+        {
+            _currentLanes = Mathf.Clamp(lanes, 1, 3);
+            ApplyUV(_currentLanes);
+        }
+
+        private void ApplyUV(int lanes)
+        {
+            if (roadRenderer == null) return;
+
+            for (int i = 0; i < uvPresets.Length; i++)
+            {
+                if (uvPresets[i].laneCount == lanes)
+                {
+                    Vector4 st = new Vector4(
+                        uvPresets[i].tiling.x,
+                        uvPresets[i].tiling.y,
+                        uvPresets[i].offset.x,
+                        uvPresets[i].offset.y
+                    );
+
+                    roadRenderer.GetPropertyBlock(_propBlock);
+                    _propBlock.SetVector(_stPropertyId, st);
+                    roadRenderer.SetPropertyBlock(_propBlock);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Спавнит или обновляет стрелки направления по центрам полос перед перекрёстком.
+        /// </summary>
+        public void UpdateIntersectionArrows(bool hasIntersectionAhead, Vector3 roadEndPosition, Vector3 roadForward)
+        {
+            ClearArrows();
+
+            if (!hasIntersectionAhead || arrowPrefab == null) return;
+
+Transform parent = arrowsContainer != null ? arrowsContainer : transform;
+            Vector3 forward = roadForward.normalized;
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+            Vector3 basePos = roadEndPosition - forward * distanceBeforeIntersection;
+            Quaternion arrowRot = Quaternion.LookRotation(forward, Vector3.up);
+
+            // Центрируем полосы относительно оси дороги:
+            // 1 полоса: [0], 2 полосы: [-0.5, +0.5] * laneWidth, 3 полосы: [-1, 0, +1] * laneWidth
+            float startOffset = -(_currentLanes - 1) * 0.5f * laneWidth;
+
+            for (int i = 0; i < _currentLanes; i++)
+            {
+                float lateralOffset = startOffset + i * laneWidth;
+                Vector3 spawnPos = basePos + right * lateralOffset + Vector3.up * arrowHeightOffset;
+
+                GameObject arrow = Instantiate(arrowPrefab, spawnPos, arrowRot, parent);
+                _spawnedArrows.Add(arrow);
+            }
+        }
+
+        public void ClearArrows()
+        {
+            for (int i = 0; i < _spawnedArrows.Count; i++)
+            {
+                if (_spawnedArrows[i] != null)
+                    Destroy(_spawnedArrows[i]);
+            }
+            _spawnedArrows.Clear();
+        }
+    }
+}
