@@ -1,0 +1,178 @@
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+
+namespace RoadBuilderVR.UI
+{
+    [RequireComponent(typeof(CanvasGroup))]
+    public class LaneSelectionUIController : MonoBehaviour
+    {
+        [System.Serializable]
+        public struct LaneButtonSlot
+        {
+            public int laneCount;
+            public Button button;
+            public Image targetGraphic;
+        }
+
+        [Header("Кнопки выбора полос")]
+        [SerializeField] private LaneButtonSlot[] laneButtons = new LaneButtonSlot[3];
+
+        [Header("Анимация масштаба (Hover)")]
+        [SerializeField] private float normalScale = 1.0f;
+        [SerializeField] private float hoverScale = 1.1f;
+        [SerializeField] private float scaleSpeed = 12f;
+
+        [Header("Цветовые тинты")]
+        [SerializeField] private Color normalColor = Color.white;
+        [SerializeField] private Color hoverColor = new Color(0.85f, 0.95f, 1f, 1f);
+        [SerializeField] private Color selectedColor = new Color(0.2f, 0.8f, 0.3f, 1f);
+        [SerializeField] private float colorSpeed = 12f;
+
+        [Header("Подтверждение выбора")]
+        [SerializeField] private AudioSource audioSource;
+        [SerializeField] private AudioClip selectClip;
+        [SerializeField] private ParticleSystem confirmVfx;
+
+        [Header("Затухание панели (Fade Out / In)")]
+        [SerializeField] private float fadeSpeed = 8f;
+        [SerializeField] private bool startVisible = true;
+
+        private CanvasGroup _canvasGroup;
+        private int _selectedLanes = 1;
+        private int _hoveredIndex = -1;
+        private float _targetAlpha = 1f;
+
+        private float[] _currentScales;
+        private Color[] _currentColors;
+        private Vector3 _scaleBuffer = Vector3.one;
+
+        public int SelectedLanes => _selectedLanes;
+
+        private void Awake()
+        {
+            _canvasGroup = GetComponent<CanvasGroup>();
+            _targetAlpha = startVisible ? 1f : 0f;
+            _canvasGroup.alpha = _targetAlpha;
+            _canvasGroup.interactable = startVisible;
+            _canvasGroup.blocksRaycasts = startVisible;
+
+            int count = laneButtons.Length;
+            _currentScales = new float[count];
+            _currentColors = new Color[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                _currentScales[i] = normalScale;
+                _currentColors[i] = normalColor;
+
+                if (laneButtons[i].button != null)
+                {
+                    if (laneButtons[i].targetGraphic == null)
+                    {
+                        laneButtons[i].targetGraphic = laneButtons[i].button.targetGraphic as Image;
+                    }
+
+                    var handler = laneButtons[i].button.gameObject.GetComponent<LaneButtonPointerHandler>();
+                    if (handler == null)
+                    {
+                        handler = laneButtons[i].button.gameObject.AddComponent<LaneButtonPointerHandler>();
+                    }
+                    handler.Init(this, i);
+                }
+            }
+        }
+
+        private void Update()
+        {
+            float dt = Time.deltaTime;
+
+            if (!Mathf.Approximately(_canvasGroup.alpha, _targetAlpha))
+            {
+                _canvasGroup.alpha = Mathf.MoveTowards(_canvasGroup.alpha, _targetAlpha, fadeSpeed * dt);
+                bool visible = _canvasGroup.alpha > 0.05f;
+                _canvasGroup.interactable = visible;
+                _canvasGroup.blocksRaycasts = visible;
+            }
+
+            int count = laneButtons.Length;
+            for (int i = 0; i < count; i++)
+            {
+                Button btn = laneButtons[i].button;
+                if (btn == null) continue;
+
+                bool isHovered = (i == _hoveredIndex);
+                bool isSelected = (laneButtons[i].laneCount == _selectedLanes);
+
+                float targetScale = isHovered ? hoverScale : normalScale;
+_currentScales[i] = Mathf.Lerp(_currentScales[i], targetScale, scaleSpeed * dt);
+                _scaleBuffer.Set(_currentScales[i], _currentScales[i], _currentScales[i]);
+                btn.transform.localScale = _scaleBuffer;
+
+                Color targetColor = isSelected ? selectedColor : (isHovered ? hoverColor : normalColor);
+                _currentColors[i] = Color.Lerp(_currentColors[i], targetColor, colorSpeed * dt);
+                if (laneButtons[i].targetGraphic != null)
+                {
+                    laneButtons[i].targetGraphic.color = _currentColors[i];
+                }
+            }
+        }
+
+        public void HandlePointerEnter(int index) => _hoveredIndex = index;
+
+        public void HandlePointerExit(int index)
+        {
+            if (_hoveredIndex == index) _hoveredIndex = -1;
+        }
+
+        public void HandlePointerClick(int index)
+        {
+            if (index < 0 || index >= laneButtons.Length) return;
+            SelectLanes(laneButtons[index].laneCount);
+        }
+
+        public void SelectLanes(int lanes)
+        {
+            _selectedLanes = lanes;
+
+            if (audioSource != null && selectClip != null)
+                audioSource.PlayOneShot(selectClip);
+
+            if (confirmVfx != null)
+                confirmVfx.Play();
+        }
+
+        public void SetPanelVisible(bool visible)
+        {
+            _targetAlpha = visible ? 1f : 0f;
+            if (!visible) _hoveredIndex = -1;
+        }
+    }
+
+    public class LaneButtonPointerHandler : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
+    {
+        private LaneSelectionUIController _controller;
+        private int _index;
+
+        public void Init(LaneSelectionUIController controller, int index)
+        {
+            _controller = controller;
+            _index = index;
+        }
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            if (_controller != null) _controller.HandlePointerEnter(_index);
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (_controller != null) _controller.HandlePointerExit(_index);
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (_controller != null) _controller.HandlePointerClick(_index);
+        }
+    }
+}
