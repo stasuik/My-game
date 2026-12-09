@@ -14,9 +14,11 @@ public class VRRoadBuilder : MonoBehaviour
     private GameObject ghostContainer;
     private GameObject stretchGhost;
     private RoadArc arcGhost;
+    private RoadCarriageway carriagewayGhost;
     private BuildableItem stretchGhostItem;
     private int stretchGhostLanes;
 
+    private SnapPoint junctionPreview;
     private LineRenderer snapIndicator;
     private Material snapIndicatorMaterial;
 
@@ -29,7 +31,7 @@ public class VRRoadBuilder : MonoBehaviour
         float bestDepth = maxDistance;
         foreach (SnapPoint point in SnapPoint.ActivePoints)
         {
-            if (!point.Available || point == exclude || point.connectionType != SnapConnectionType.Roadway)
+            if (!point.Available || point.JunctionHost != null || point == exclude || point.connectionType != SnapConnectionType.Roadway)
                 continue;
             Vector3 delta = point.Position - ray.origin;
             float depth = Vector3.Dot(delta, ray.direction);
@@ -42,6 +44,50 @@ public class VRRoadBuilder : MonoBehaviour
             bestDepth = depth;
         }
         return nearest;
+    }
+
+    public SnapPoint FindAimedJunction(Ray ray, float reach, int lanes)
+    {
+        RoadCarriageway host = null;
+        float distance = 0f;
+        int side = 0;
+        float radius = Mathf.Clamp(snapRadius, 0.5f, 1f);
+        float miss = radius * radius;
+        float halfWidth = Mathf.Clamp(lanes, 1, 3) * RoadCarriageway.LaneWidth * 0.5f
+            + RoadCarriageway.CurbWidth;
+        foreach (RoadCarriageway road in RoadCarriageway.ActiveRoads)
+            road.FindJunction(ray, reach, halfWidth, ref miss, ref host, ref distance, ref side);
+        if (host == null) return null;
+
+        if (junctionPreview == null)
+        {
+            var point = new GameObject("Road Junction Preview");
+            point.transform.SetParent(transform, false);
+            junctionPreview = point.AddComponent<SnapPoint>();
+        }
+        junctionPreview.JunctionHost = host;
+        junctionPreview.JunctionHalfSpan = host.GetJunctionHalfSpan(side, halfWidth);
+        junctionPreview.JunctionDistance = distance;
+        junctionPreview.JunctionSide = side;
+        Vector3 position = host.GetJunctionPosition(distance, side, out Vector3 outward);
+        junctionPreview.transform.SetPositionAndRotation(position, Quaternion.LookRotation(outward));
+        return junctionPreview;
+    }
+
+    private bool ConnectRoadStart(RoadSegment segment, SnapPoint target)
+    {
+        if (target != junctionPreview || target == null)
+            return segment.StartPoint.Connect(target);
+
+        RoadCarriageway host = target.JunctionHost;
+        if (host == null || !host.isActiveAndEnabled) return false;
+        if (!segment.StartPoint.Connect(target)) return false;
+
+        host.KeepJunction(target);
+        target.name = "Snap Junction";
+        target.transform.SetParent(host.transform, true);
+        junctionPreview = null;
+        return true;
     }
 
     public void ShowSnapIndicator(SnapPoint point, bool locked = false)
@@ -104,7 +150,7 @@ public class VRRoadBuilder : MonoBehaviour
         float best = radius * radius;
         foreach (var point in SnapPoint.ActivePoints)
         {
-            if (point == exclude || !point.Available || point.connectionType != SnapConnectionType.Roadway) continue;
+            if (point == exclude || point.JunctionHost != null || !point.Available || point.connectionType != SnapConnectionType.Roadway) continue;
             if (origin.HasValue)
             {
                 Vector3 direction = (point.Position - origin.Value).normalized;
@@ -131,6 +177,33 @@ public class VRRoadBuilder : MonoBehaviour
         if (Physics.Raycast(start, Vector3.down, out RaycastHit hit, 400f, terrainLayer))
             return hit.point.y;
         return p.y;
+    }
+
+    public float SampleCarriagewayHeight(Vector3 point, float offset)
+    {
+        if (TrySampleTerrain(terrain, point, out float height)) return height + offset;
+        foreach (Terrain candidate in Terrain.activeTerrains)
+            if (TrySampleTerrain(candidate, point, out height)) return height + offset;
+        return point.y;
+    }
+
+    private static bool TrySampleTerrain(Terrain source, Vector3 point, out float height)
+    {
+        height = 0f;
+        if (source == null || source.terrainData == null) return false;
+        Vector3 local = point - source.transform.position;
+        Vector3 size = source.terrainData.size;
+        if (local.x < 0f || local.z < 0f || local.x > size.x || local.z > size.z) return false;
+        height = source.transform.position.y + source.SampleHeight(point);
+        return true;
+    }
+
+    private void SetStraightCarriagewayPath(RoadCarriageway road, Vector3 start, Vector3 end,
+        BuildableItem item, int lanes, float? endHeight, out Vector3 endPosition, out Vector3 forward)
+    {
+        Vector3 direction = Vector3.ProjectOnPlane(end - start, Vector3.up);
+        road.SetPath(start, direction, direction.magnitude, 0f, lanes, item.carriagewayCurbs,
+            out endPosition, out forward, point => SampleCarriagewayHeight(point, item.heightOffset), endHeight);
     }
 
     private Vector3 GetNormal(Vector3 p)
@@ -258,7 +331,8 @@ public class VRRoadBuilder : MonoBehaviour
 
         Vector3 start = bounds.center;
         Vector3 end = bounds.center;
-        start[up] = end[up] = localUp[up] >= 0 ? bounds.max[up] : bounds.min[up];
+        bool useMaxHeight = (localUp[up] >= 0) != item.anchorAtBase;
+        start[up] = end[up] = useMaxHeight ? bounds.max[up] : bounds.min[up];
         start[along] = bounds.min[along];
         end[along] = bounds.max[along];
 
@@ -335,18 +409,24 @@ public class VRRoadBuilder : MonoBehaviour
     }
 
     private GameObject SpawnSegment(GameObject prefab, Vector3 a, Vector3 b,
-        BuildableItem item, Transform parent, bool isGhost, int lanesCount = 1)
+        BuildableItem item, Transform parent, bool isGhost, int lanesCount = 1, float? endHeight = null)
     {
         Vector3 start = a + Vector3.up * item.heightOffset;
         Vector3 end = b + Vector3.up * item.heightOffset;
         Vector3 direction = end - start;
         if (direction.sqrMagnitude < 0.0001f) return null;
 
+        if (item.useCarriageway)
+        {
+            var road = CreateCarriageway(parent, isGhost);
+            SetStraightCarriagewayPath(road, start, end, item, lanesCount, endHeight,
+                out Vector3 endPosition, out Vector3 endForward);
+            if (!isGhost) AttachCarriageway(road, start, endPosition, endForward, endForward, lanesCount);
+            return road.gameObject;
+        }
+
         GameObject seg = CreateSegmentModel(prefab, item, parent, lanesCount);
-        if (!string.IsNullOrEmpty(item.hiddenMeshObject))
-            foreach (var filter in seg.GetComponentsInChildren<MeshFilter>())
-                if (filter.gameObject != seg && filter.name == item.hiddenMeshObject)
-                    filter.gameObject.SetActive(false);
+        HideUnusedSegmentMeshes(seg, item);
 
         PositionSegment(seg, prefab, item, start, end);
 
@@ -364,6 +444,14 @@ public class VRRoadBuilder : MonoBehaviour
                     r.gameObject.AddComponent<MeshCollider>();
         }
         return seg;
+    }
+
+    private static void HideUnusedSegmentMeshes(GameObject seg, BuildableItem item)
+    {
+        if (!string.IsNullOrEmpty(item.hiddenMeshObject))
+            foreach (var filter in seg.GetComponentsInChildren<MeshFilter>())
+                if (filter.gameObject != seg && filter.name == item.hiddenMeshObject)
+                    filter.gameObject.SetActive(false);
     }
 
     private GameObject CreateSegmentModel(GameObject prefab, BuildableItem item, Transform parent, int lanesCount)
@@ -423,6 +511,7 @@ public class VRRoadBuilder : MonoBehaviour
 
     public float GetLaneWidth(BuildableItem item)
     {
+        if (item.useCarriageway) return RoadCarriageway.LaneWidth;
         GameObject prefab = item.finalPrefab;
         if (prefab == null || !TryGetSegmentBounds(prefab, item, out Bounds bounds)) return 0f;
         int across = GetTransverseAxis(item);
@@ -458,15 +547,49 @@ public class VRRoadBuilder : MonoBehaviour
                 return;
         }
 
+        if (item.useCarriageway)
+        {
+            RoadCarriageway road = preview ? GetCarriagewayGhost() : CreateCarriageway(null, false);
+            road.SetPath(start, forward, length, angle, lanes, item.carriagewayCurbs,
+                out Vector3 roadEnd, out Vector3 roadTangent, point => SampleCarriagewayHeight(point, item.heightOffset));
+            if (preview) return;
+            RoadSegment built = AttachCarriageway(road, start, roadEnd, forward, roadTangent, lanes);
+            bool connected = ConnectRoadStart(built, startTarget);
+            if (startTarget != null && startTarget.JunctionHost != null && !connected)
+            {
+                Destroy(road.gameObject);
+                return;
+            }
+            if (connected && startTarget.JunctionHost == null)
+                built.CloseSeam(built.StartPoint, startTarget);
+            UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(road.gameObject, "Дорога"));
+            return;
+        }
+
         RoadArc arc = preview ? arcGhost : null;
         if (arc == null)
         {
             if (preview) ClearGhostRoad();
             var root = new GameObject(preview ? "[GHOST_ROAD_ARC]" : "Built_" + item.itemName + "_Arc",
-                typeof(MeshFilter), typeof(MeshRenderer), typeof(RoadArc));
+                typeof(RoadArc));
             arc = root.GetComponent<RoadArc>();
-            var source = prefab.GetComponentInChildren<MeshRenderer>();
-            if (source != null) root.GetComponent<MeshRenderer>().sharedMaterial = source.sharedMaterial;
+            if (item.bendSourceMesh)
+            {
+                GameObject model = CreateSegmentModel(prefab, item, root.transform, lanes);
+                HideUnusedSegmentMeshes(model, item);
+                float sourceLength = GetSegmentLength(item);
+                PositionSegment(model, prefab, item, Vector3.zero, Vector3.forward * sourceLength);
+                foreach (var collider in model.GetComponentsInChildren<Collider>())
+                    collider.enabled = false;
+                arc.SetSourceModel(model, sourceLength);
+            }
+            else
+            {
+                root.AddComponent<MeshFilter>();
+                var renderer = root.AddComponent<MeshRenderer>();
+                var source = prefab.GetComponentInChildren<MeshRenderer>();
+                if (source != null) renderer.sharedMaterial = source.sharedMaterial;
+            }
             if (preview)
             {
                 arcGhost = arc;
@@ -479,15 +602,52 @@ public class VRRoadBuilder : MonoBehaviour
 
         var segment = arc.gameObject.AddComponent<RoadSegment>();
         segment.Initialize(start, end, forward, tangent, lanes);
-        arc.gameObject.AddComponent<MeshCollider>().sharedMesh = arc.GetComponent<MeshFilter>().sharedMesh;
+        foreach (var filter in arc.GetComponentsInChildren<MeshFilter>())
+            if (filter.sharedMesh != null)
+                filter.gameObject.AddComponent<MeshCollider>().sharedMesh = filter.sharedMesh;
         if (segment.StartPoint.Connect(startTarget))
             segment.CloseSeam(segment.StartPoint, startTarget);
 
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(arc.gameObject, item.itemName));
     }
 
-    public void DrawStretchGhost(Vector3 start, Vector3 end, BuildableItem item, int lanesCount)
+    private static RoadCarriageway CreateCarriageway(Transform parent, bool preview)
     {
+        var root = new GameObject(preview ? "[GHOST_ROAD]" : "Road", typeof(RoadCarriageway));
+        root.transform.SetParent(parent, false);
+        return root.GetComponent<RoadCarriageway>();
+    }
+
+    private RoadCarriageway GetCarriagewayGhost()
+    {
+        if (carriagewayGhost != null) return carriagewayGhost;
+        ClearGhostRoad();
+        carriagewayGhost = CreateCarriageway(null, true);
+        ghostContainer = carriagewayGhost.gameObject;
+        return carriagewayGhost;
+    }
+
+    private static RoadSegment AttachCarriageway(RoadCarriageway road, Vector3 start, Vector3 end,
+        Vector3 startForward, Vector3 endForward, int lanes)
+    {
+        var segment = road.gameObject.AddComponent<RoadSegment>();
+        segment.Initialize(start, end, startForward, endForward, lanes);
+        road.Attach(segment);
+        return segment;
+    }
+
+    public void DrawStretchGhost(Vector3 start, Vector3 end, BuildableItem item, int lanesCount, SnapPoint endSnap = null)
+    {
+        Vector3 offset = Vector3.up * item.heightOffset;
+        if (item.useCarriageway)
+        {
+            Vector3 direction = end - start;
+            if (direction.sqrMagnitude < 0.0001f) return;
+            SetStraightCarriagewayPath(GetCarriagewayGhost(), start + offset, end + offset,
+                item, lanesCount, endSnap != null ? (float?)endSnap.Position.y : null, out _, out _);
+            return;
+        }
+
         GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
         if (prefab == null) return;
         if (stretchGhost == null || stretchGhostItem != item || stretchGhostLanes != lanesCount)
@@ -500,7 +660,6 @@ public class VRRoadBuilder : MonoBehaviour
             return;
         }
 
-        Vector3 offset = Vector3.up * item.heightOffset;
         PositionSegment(stretchGhost, prefab, item, start + offset, end + offset);
     }
 
@@ -552,6 +711,11 @@ public class VRRoadBuilder : MonoBehaviour
         int last = points.Count - 1;
         Vector3 firstDirection = points[item.singleSpan ? last : 1] - points[0];
         Vector3 lastDirection = points[last] - points[item.singleSpan ? 0 : last - 1];
+        if (item.useCarriageway)
+        {
+            firstDirection = Vector3.ProjectOnPlane(firstDirection, Vector3.up);
+            lastDirection = Vector3.ProjectOnPlane(lastDirection, Vector3.up);
+        }
         if ((startTarget != null && !startTarget.MatchesEnd(points[0] + offset, firstDirection)) ||
             (endTarget != null && !endTarget.MatchesEnd(points[last] + offset, -lastDirection)))
             return null;
@@ -563,10 +727,17 @@ public class VRRoadBuilder : MonoBehaviour
         {
             if (item.singleSpan) i = points.Count - 1;
             GameObject built = SpawnSegment(item.finalPrefab, points[item.singleSpan ? 0 : i - 1],
-                points[i], item, container.transform, false, lanesCount);
+                points[i], item, container.transform, false, lanesCount,
+                i == last && endTarget != null ? (float?)endTarget.Position.y : null);
             if (built == null) continue;
             var segment = built.GetComponent<RoadSegment>();
-            if (segment.StartPoint.Connect(previous))
+            bool connected = ConnectRoadStart(segment, previous);
+            if (previous != null && previous.JunctionHost != null && !connected)
+            {
+                Destroy(container);
+                return null;
+            }
+            if (connected && previous.JunctionHost == null)
                 segment.CloseSeam(segment.StartPoint, previous);
             previous = segment.EndPoint;
         }
@@ -609,6 +780,7 @@ public class VRRoadBuilder : MonoBehaviour
         ghostContainer = null;
         stretchGhost = null;
         arcGhost = null;
+        carriagewayGhost = null;
         stretchGhostItem = null;
         ShowSnapIndicator(null);
     }

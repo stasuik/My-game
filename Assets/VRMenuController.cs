@@ -151,6 +151,13 @@ public class VRMenuController : MonoBehaviour
         designedPanel.Init(buildManager, this);
     }
 
+    public void OpenRoadEditor(RoadCarriageway road)
+    {
+        if (menuCanvas == null || !useDesignedPanel) return;
+        if (!menuCanvas.activeSelf) ToggleMenu();
+        if (designedPanel != null) designedPanel.EditRoad(road);
+    }
+
     public void CloseMenu()
     {
         if (menuCanvas != null) menuCanvas.SetActive(false);

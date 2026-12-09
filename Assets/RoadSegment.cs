@@ -8,6 +8,8 @@ public class RoadSegment : MonoBehaviour
 
     public int LanesCount { get; private set; } = 1;
 
+    public void SetLaneCount(int count) => LanesCount = Mathf.Clamp(count, 1, 3);
+
     public void Initialize(Vector3 start, Vector3 end, int lanesCount = 1)
     {
         Vector3 direction = (end - start).normalized;
@@ -17,7 +19,7 @@ public class RoadSegment : MonoBehaviour
 
     public void Initialize(Vector3 start, Vector3 end, Vector3 startForward, Vector3 endForward, int lanesCount)
     {
-        LanesCount = Mathf.Clamp(lanesCount, 1, 3);
+        SetLaneCount(lanesCount);
         StartPoint = CreatePoint("Snap Start", start, -startForward);
         EndPoint = CreatePoint("Snap End", end, endForward);
     }
@@ -75,7 +77,7 @@ public class RoadSegment : MonoBehaviour
 
             if (!changed) continue;
             Mesh edited;
-            if (ownedMeshes.Contains(mesh))
+            if (ownedMeshes.Contains(mesh) || filter.TryGetComponent<RoadCarriageway>(out _))
                 edited = mesh;
             else
             {
