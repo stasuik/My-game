@@ -1,0 +1,116 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace RoadBuilderVR.UI
+{
+    public enum ManipulationMode
+    {
+        Idle,
+        Move,       // Рука (перенос)
+        Stretch,    // Стрелки длины (растяжка)
+        Rotate      // Круговая стрелка (поворот)
+    }
+
+    [RequireComponent(typeof(CanvasGroup))]
+    public class ControllerModeIndicator : MonoBehaviour
+    {
+        [Header("Привязка к контроллеру и камере")]
+        [SerializeField] private Transform controllerTarget;
+        [SerializeField] private Vector3 localOffset = new Vector3(0f, 0.08f, 0f);
+        [SerializeField] private bool faceCamera = true;
+
+        [Header("Иконки режимов")]
+        [SerializeField] private Image iconImage;
+        [SerializeField] private Sprite moveSprite;
+        [SerializeField] private Sprite stretchSprite;
+        [SerializeField] private Sprite rotateSprite;
+
+        [Header("Анимация и авто-скрытие")]
+        [SerializeField] private float fadeSpeed = 10f;
+        [SerializeField] private float popScale = 1.2f;
+        [SerializeField] private float scaleReturnSpeed = 10f;
+
+        private CanvasGroup _canvasGroup;
+        private Transform _cameraTransform;
+        private ManipulationMode _currentMode = ManipulationMode.Idle;
+        private float _targetAlpha = 0f;
+        private float _currentScale = 1f;
+        private Vector3 _scaleBuffer = Vector3.one;
+
+        private void Awake()
+        {
+            _canvasGroup = GetComponent<CanvasGroup>();
+            _canvasGroup.alpha = 0f;
+            _canvasGroup.interactable = false;
+            _canvasGroup.blocksRaycasts = false;
+
+            if (Camera.main != null)
+                _cameraTransform = Camera.main.transform;
+        }
+
+        private void LateUpdate()
+        {
+            // Привязка к координатам контроллера
+            if (controllerTarget != null)
+            {
+                transform.position = controllerTarget.TransformPoint(localOffset);
+            }
+
+            // Поворот к камере (чтобы иконка легко считывалась в шлеме)
+            if (faceCamera && _cameraTransform != null)
+            {
+                transform.rotation = Quaternion.LookRotation(transform.position - _cameraTransform.position);
+            }
+
+            float dt = Time.deltaTime;
+
+            // Плавное появление / авто-скрытие в Idle
+            if (!Mathf.Approximately(_canvasGroup.alpha, _targetAlpha))
+            {
+                _canvasGroup.alpha = Mathf.MoveTowards(_canvasGroup.alpha, _targetAlpha, fadeSpeed * dt);
+            }
+
+            // Плавный возврат масштаба после переключения режима
+            if (!Mathf.Approximately(_currentScale, 1f))
+            {
+                _currentScale = Mathf.Lerp(_currentScale, 1f, scaleReturnSpeed * dt);
+                _scaleBuffer.Set(_currentScale, _currentScale, _currentScale);
+                transform.localScale = _scaleBuffer;
+            }
+        }
+
+        /// <summary>
+        /// Вызывать при смене действия игрока (Move, Stretch, Rotate или Idle).
+        /// </summary>
+        public void SetMode(ManipulationMode mode)
+        {
+            if (_currentMode == mode) return;
+            _currentMode = mode;
+
+            if (mode == ManipulationMode.Idle)
+            {
+                _targetAlpha = 0f;
+                return;
+            }
+
+            if (iconImage != null)
+            {
+                iconImage.sprite = GetSpriteForMode(mode);
+            }
+
+            _targetAlpha = 1f;
+            _currentScale = popScale;
+        }
+
+private Sprite GetSpriteForMode(ManipulationMode mode)
+        {
+            switch (mode)
+            {
+                case ManipulationMode.Move: return moveSprite;
+                case ManipulationMode.Stretch: return stretchSprite;
+                case ManipulationMode.Rotate: return rotateSprite;
+                default: return null;
+            }
+        }
+    }
+}
