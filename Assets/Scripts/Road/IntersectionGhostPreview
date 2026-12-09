@@ -1,0 +1,102 @@
+using UnityEngine;
+
+namespace RoadBuilderVR.Road
+{
+    public class IntersectionGhostPreview : MonoBehaviour
+    {
+        [Header("Префаб силуэта (полупрозрачный меш)")]
+        [SerializeField] private GameObject ghostPrefab;
+        [SerializeField] private string colorPropertyName = "_Color";
+        [SerializeField] private string emissionPropertyName = "_EmissionColor";
+
+        [Header("Цвета валидности стыка")]
+        [SerializeField] private Color validColor = new Color(0.2f, 0.9f, 0.4f, 0.45f);
+        [SerializeField] private Color invalidColor = new Color(0.95f, 0.25f, 0.2f, 0.45f);
+
+        [Header("Плавное появление и пульсация")]
+        [SerializeField] private float fadeSpeed = 12f;
+        [SerializeField] private float pulseSpeed = 3.5f;
+        [SerializeField] private float pulseMinAlpha = 0.25f;
+        [SerializeField] private float pulseMaxAlpha = 0.6f;
+
+        private GameObject _ghostInstance;
+        private Renderer[] _renderers;
+        private MaterialPropertyBlock _propBlock;
+        private int _colorPropId;
+        private int _emissionPropId;
+
+        private bool _isVisible = false;
+        private bool _isValid = true;
+        private float _currentAlpha = 0f;
+
+        private void Awake()
+        {
+            _propBlock = new MaterialPropertyBlock();
+            _colorPropId = Shader.PropertyToID(colorPropertyName);
+            _emissionPropId = Shader.PropertyToID(emissionPropertyName);
+
+            if (ghostPrefab != null)
+            {
+                _ghostInstance = Instantiate(ghostPrefab, transform);
+                _renderers = _ghostInstance.GetComponentsInChildren<Renderer>(true);
+                _ghostInstance.SetActive(false);
+            }
+        }
+
+        private void Update()
+        {
+            if (_ghostInstance == null) return;
+
+            float targetAlpha = _isVisible ? 1f : 0f;
+            _currentAlpha = Mathf.MoveTowards(_currentAlpha, targetAlpha, fadeSpeed * Time.deltaTime);
+
+            if (!_isVisible && _currentAlpha <= 0.01f)
+            {
+                if (_ghostInstance.activeSelf)
+                    _ghostInstance.SetActive(false);
+                return;
+            }
+
+            if (!_ghostInstance.activeSelf)
+                _ghostInstance.SetActive(true);
+
+            // Пульсация прозрачности и контурного свечения
+            float pulse = (Mathf.Sin(Time.time * pulseSpeed) + 1f) * 0.5f;
+            float alpha = Mathf.Lerp(pulseMinAlpha, pulseMaxAlpha, pulse) * _currentAlpha;
+
+            Color baseColor = _isValid ? validColor : invalidColor;
+            baseColor.a = alpha;
+
+            Color emissionColor = baseColor * (0.6f + pulse * 0.6f);
+
+            for (int i = 0; i < _renderers.Length; i++)
+            {
+                if (_renderers[i] == null) continue;
+                _renderers[i].GetPropertyBlock(_propBlock);
+                _propBlock.SetColor(_colorPropId, baseColor);
+                _propBlock.SetColor(_emissionPropId, emissionColor);
+                _renderers[i].SetPropertyBlock(_propBlock);
+            }
+        }
+
+        /// <summary>
+        /// Показать силуэт в точке стыковки при входе в радиус автозахвата.
+        /// </summary>
+        public void ShowPreview(Vector3 position, Quaternion rotation, bool isValid)
+        {
+            if (_ghostInstance == null) return;
+
+            _ghostInstance.transform.SetPositionAndRotation(position, rotation);
+            _isValid = isValid;
+            _isVisible = true;
+        }
+
+        /// <summary>
+        /// Скрыть силуэт при отдалении руки, отмене или успешной фиксации.
+/// </summary>
+        public void HidePreview()
+        {
+            _isVisible = false;
+        }
+    }
+}
