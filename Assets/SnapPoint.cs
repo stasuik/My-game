@@ -14,6 +14,11 @@ public class SnapPoint : MonoBehaviour
         activePoints.Add(this);
     }
 
+    internal RoadCarriageway JunctionHost { get; set; }
+    internal float JunctionDistance { get; set; }
+    internal float JunctionHalfSpan { get; set; }
+    internal int JunctionSide { get; set; }
+
     public SnapConnectionType connectionType = SnapConnectionType.Roadway;
     public SnapPoint ConnectedTo { get; private set; }
     public Vector3 Position => transform.position;
@@ -39,8 +44,12 @@ public class SnapPoint : MonoBehaviour
     {
         if (other == null || other == this || !Available || !other.Available ||
             connectionType != other.connectionType || !MatchesEnd(other.Position, -other.Forward)) return false;
+        if (JunctionHost != null && !JunctionHost.CanConnectJunction(this) ||
+            other.JunctionHost != null && !other.JunctionHost.CanConnectJunction(other)) return false;
         ConnectedTo = other;
         other.ConnectedTo = this;
+        JunctionHost?.RefreshJunctions();
+        other.JunctionHost?.RefreshJunctions();
         return true;
     }
 
@@ -49,8 +58,11 @@ public class SnapPoint : MonoBehaviour
         activePoints.Remove(this);
         if (ConnectedTo != null)
         {
-            ConnectedTo.ConnectedTo = null;
+            SnapPoint other = ConnectedTo;
+            other.ConnectedTo = null;
             ConnectedTo = null;
+            JunctionHost?.RefreshJunctions();
+            other.JunctionHost?.RefreshJunctions();
         }
     }
 }

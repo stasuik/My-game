@@ -344,6 +344,8 @@ public class VRConstructionController : MonoBehaviour
         Vector3 offset = Vector3.up * item.heightOffset;
         if (target == null && hitGround)
             target = roadBuilder.FindNearestSnapPoint(cursor + offset);
+        if (target == null && item.useCarriageway && item.stretchWithController)
+            target = roadBuilder.FindAimedJunction(ray, GetSnapReach(ray, hitGround, cursor), buildManager.RoadLanes);
         if (target != null)
             cursor = target.Position - offset;
         return target != null || hitGround;

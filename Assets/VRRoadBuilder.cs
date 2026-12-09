@@ -18,6 +18,7 @@ public class VRRoadBuilder : MonoBehaviour
     private BuildableItem stretchGhostItem;
     private int stretchGhostLanes;
 
+    private SnapPoint junctionPreview;
     private LineRenderer snapIndicator;
     private Material snapIndicatorMaterial;
 
@@ -30,7 +31,7 @@ public class VRRoadBuilder : MonoBehaviour
         float bestDepth = maxDistance;
         foreach (SnapPoint point in SnapPoint.ActivePoints)
         {
-            if (!point.Available || point == exclude || point.connectionType != SnapConnectionType.Roadway)
+            if (!point.Available || point.JunctionHost != null || point == exclude || point.connectionType != SnapConnectionType.Roadway)
                 continue;
             Vector3 delta = point.Position - ray.origin;
             float depth = Vector3.Dot(delta, ray.direction);
@@ -43,6 +44,50 @@ public class VRRoadBuilder : MonoBehaviour
             bestDepth = depth;
         }
         return nearest;
+    }
+
+    public SnapPoint FindAimedJunction(Ray ray, float reach, int lanes)
+    {
+        RoadCarriageway host = null;
+        float distance = 0f;
+        int side = 0;
+        float radius = Mathf.Clamp(snapRadius, 0.5f, 1f);
+        float miss = radius * radius;
+        float halfWidth = Mathf.Clamp(lanes, 1, 3) * RoadCarriageway.LaneWidth * 0.5f
+            + RoadCarriageway.CurbWidth;
+        foreach (RoadCarriageway road in RoadCarriageway.ActiveRoads)
+            road.FindJunction(ray, reach, halfWidth, ref miss, ref host, ref distance, ref side);
+        if (host == null) return null;
+
+        if (junctionPreview == null)
+        {
+            var point = new GameObject("Road Junction Preview");
+            point.transform.SetParent(transform, false);
+            junctionPreview = point.AddComponent<SnapPoint>();
+        }
+        junctionPreview.JunctionHost = host;
+        junctionPreview.JunctionHalfSpan = host.GetJunctionHalfSpan(side, halfWidth);
+        junctionPreview.JunctionDistance = distance;
+        junctionPreview.JunctionSide = side;
+        Vector3 position = host.GetJunctionPosition(distance, side, out Vector3 outward);
+        junctionPreview.transform.SetPositionAndRotation(position, Quaternion.LookRotation(outward));
+        return junctionPreview;
+    }
+
+    private bool ConnectRoadStart(RoadSegment segment, SnapPoint target)
+    {
+        if (target != junctionPreview || target == null)
+            return segment.StartPoint.Connect(target);
+
+        RoadCarriageway host = target.JunctionHost;
+        if (host == null || !host.isActiveAndEnabled) return false;
+        if (!segment.StartPoint.Connect(target)) return false;
+
+        host.KeepJunction(target);
+        target.name = "Snap Junction";
+        target.transform.SetParent(host.transform, true);
+        junctionPreview = null;
+        return true;
     }
 
     public void ShowSnapIndicator(SnapPoint point, bool locked = false)
@@ -105,7 +150,7 @@ public class VRRoadBuilder : MonoBehaviour
         float best = radius * radius;
         foreach (var point in SnapPoint.ActivePoints)
         {
-            if (point == exclude || !point.Available || point.connectionType != SnapConnectionType.Roadway) continue;
+            if (point == exclude || point.JunctionHost != null || !point.Available || point.connectionType != SnapConnectionType.Roadway) continue;
             if (origin.HasValue)
             {
                 Vector3 direction = (point.Position - origin.Value).normalized;
@@ -509,7 +554,13 @@ public class VRRoadBuilder : MonoBehaviour
                 out Vector3 roadEnd, out Vector3 roadTangent, point => SampleCarriagewayHeight(point, item.heightOffset));
             if (preview) return;
             RoadSegment built = AttachCarriageway(road, start, roadEnd, forward, roadTangent, lanes);
-            if (built.StartPoint.Connect(startTarget))
+            bool connected = ConnectRoadStart(built, startTarget);
+            if (startTarget != null && startTarget.JunctionHost != null && !connected)
+            {
+                Destroy(road.gameObject);
+                return;
+            }
+            if (connected && startTarget.JunctionHost == null)
                 built.CloseSeam(built.StartPoint, startTarget);
             UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(road.gameObject, "Дорога"));
             return;
@@ -680,7 +731,13 @@ public class VRRoadBuilder : MonoBehaviour
                 i == last && endTarget != null ? (float?)endTarget.Position.y : null);
             if (built == null) continue;
             var segment = built.GetComponent<RoadSegment>();
-            if (segment.StartPoint.Connect(previous))
+            bool connected = ConnectRoadStart(segment, previous);
+            if (previous != null && previous.JunctionHost != null && !connected)
+            {
+                Destroy(container);
+                return null;
+            }
+            if (connected && previous.JunctionHost == null)
                 segment.CloseSeam(segment.StartPoint, previous);
             previous = segment.EndPoint;
         }

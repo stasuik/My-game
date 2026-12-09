@@ -58,6 +58,67 @@ namespace Tests.Editor
             }
         }
 
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void SideJunctionOpensCurbAndRestoresItThroughHistory(int side)
+        {
+            var hostRoot = new GameObject("Main road");
+            var builderRoot = new GameObject("Road builder");
+            var historyRoot = new GameObject("Road history");
+            var item = ScriptableObject.CreateInstance<BuildableItem>();
+            GameObject branch = null;
+            try
+            {
+                var history = historyRoot.AddComponent<UndoRedoManager>();
+                history.Initialize();
+                var builder = builderRoot.AddComponent<VRRoadBuilder>();
+                var carriageway = hostRoot.AddComponent<RoadCarriageway>();
+                carriageway.SetPath(Vector3.zero, Vector3.forward, 20f, 0f, 2, true,
+                    out Vector3 end, out _);
+                var main = hostRoot.AddComponent<RoadSegment>();
+                main.Initialize(Vector3.zero, end, 2);
+                carriageway.Attach(main);
+
+                Vector3 edge = new Vector3(side * 3.5f, 0f, 10f);
+                var ray = new Ray(edge + Vector3.up * 3f, Vector3.down);
+                Assert.That(builder.FindAimedJunction(ray, 2f, 1), Is.Null);
+                var missedRay = new Ray(ray.origin + Vector3.right * side * 2f, ray.direction);
+                Assert.That(builder.FindAimedJunction(missedRay, 4f, 1), Is.Null);
+                SnapPoint junction = builder.FindAimedJunction(ray, 4f, 1);
+                Assert.That(junction, Is.Not.Null);
+                Assert.That(Vector3.Distance(junction.Position, edge), Is.LessThan(0.001f));
+                Assert.That(Vector3.Distance(junction.Forward, Vector3.right * side), Is.LessThan(0.001f));
+
+                Mesh mesh = hostRoot.GetComponent<MeshFilter>().sharedMesh;
+                uint originalCurbIndices = mesh.GetIndexCount(2);
+                item.useCarriageway = true;
+                item.finalPrefab = hostRoot;
+                Vector3 start = edge - Vector3.up * item.heightOffset;
+                branch = builder.BuildFinalRoad(new System.Collections.Generic.List<Vector3>
+                    { start, start + Vector3.right * side * 6f }, item, junction);
+                Assert.That(branch, Is.Not.Null);
+                var branchSegment = branch.GetComponentInChildren<RoadSegment>();
+                Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
+                Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
+                Assert.That(builder.FindAimedJunction(ray, 4f, 1), Is.Null);
+
+                Assert.That(history.Undo(), Is.True);
+                Assert.That(junction.ConnectedTo, Is.Null);
+                Assert.That(mesh.GetIndexCount(2), Is.EqualTo(originalCurbIndices));
+                Assert.That(history.Redo(), Is.True);
+                Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
+                Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
+            }
+            finally
+            {
+                if (branch != null) Object.DestroyImmediate(branch);
+                Object.DestroyImmediate(item);
+                Object.DestroyImmediate(builderRoot);
+                Object.DestroyImmediate(hostRoot);
+                Object.DestroyImmediate(historyRoot);
+            }
+        }
+
         [Test]
         public void EditingCurveKeepsSnapPointsAndSupportsUndoRedo()
         {
