@@ -58,9 +58,11 @@ namespace Tests.Editor
             }
         }
 
-        [TestCase(-1, 2)]
-        [TestCase(1, 3)]
-        public void SideJunctionClearsCurbAndMarkingsThroughHistory(int side, int lanes)
+        [TestCase(-1, 2, false)]
+        [TestCase(1, 3, false)]
+        [TestCase(-1, 2, true)]
+        [TestCase(1, 3, true)]
+        public void SideJunctionClearsCurbAndMarkingsThroughHistory(int side, int lanes, bool attachEnd)
         {
             var hostRoot = new GameObject("Main road");
             var builderRoot = new GameObject("Road builder");
@@ -81,26 +83,36 @@ namespace Tests.Editor
 
                 float halfSpan = RoadCarriageway.LaneWidth * 0.5f;
                 Vector3 edge = new Vector3(side * lanes * halfSpan, 0f, 10f);
+                Vector3 outward = Vector3.right * side;
                 var ray = new Ray(edge + Vector3.up * 3f, Vector3.down);
                 Assert.That(builder.FindAimedJunction(ray, 2f, 1), Is.Null);
                 var missedRay = new Ray(ray.origin + Vector3.right * side * 2f, ray.direction);
                 Assert.That(builder.FindAimedJunction(missedRay, 4f, 1), Is.Null);
-                SnapPoint junction = builder.FindAimedJunction(ray, 4f, 1);
+                Vector3 tip = edge + outward * 0.2f + Vector3.forward * 0.3f;
+                Vector3 branchOrigin = edge + outward * 6f;
+                SnapPoint junction = attachEnd
+                    ? builder.FindEndJunction(tip, branchOrigin, (tip - branchOrigin).normalized, 1, 2f, 30f, true)
+                    : builder.FindAimedJunction(ray, 4f, 1);
                 Assert.That(junction, Is.Not.Null);
                 Assert.That(Vector3.Distance(junction.Position, edge), Is.LessThan(0.001f));
-                Assert.That(Vector3.Distance(junction.Forward, Vector3.right * side), Is.LessThan(0.001f));
+                Assert.That(Vector3.Distance(junction.Forward, outward), Is.LessThan(0.001f));
 
                 Mesh mesh = hostRoot.GetComponent<MeshFilter>().sharedMesh;
                 uint originalCurbIndices = mesh.GetIndexCount(2);
                 uint originalMarkingIndices = mesh.GetIndexCount(1);
                 item.useCarriageway = true;
                 item.finalPrefab = hostRoot;
-                Vector3 start = edge - Vector3.up * item.heightOffset;
-                branch = builder.BuildFinalRoad(new System.Collections.Generic.List<Vector3>
-                    { start, start + Vector3.right * side * 6f }, item, junction);
+                Vector3 atJunction = junction.Position - Vector3.up * item.heightOffset;
+                Vector3 awayFromJunction = branchOrigin - Vector3.up * item.heightOffset;
+                branch = attachEnd
+                    ? builder.BuildFinalRoad(new System.Collections.Generic.List<Vector3>
+                        { awayFromJunction, atJunction }, item, endTarget: junction)
+                    : builder.BuildFinalRoad(new System.Collections.Generic.List<Vector3>
+                        { atJunction, awayFromJunction }, item, startTarget: junction);
                 Assert.That(branch, Is.Not.Null);
                 var branchSegment = branch.GetComponentInChildren<RoadSegment>();
-                Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
+                SnapPoint connectedEnd = attachEnd ? branchSegment.EndPoint : branchSegment.StartPoint;
+                Assert.That(junction.ConnectedTo, Is.SameAs(connectedEnd));
                 Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
                 AssertMarkingGap(mesh, edge.z - halfSpan, edge.z + halfSpan);
                 Assert.That(builder.FindAimedJunction(ray, 4f, 1), Is.Null);
@@ -110,7 +122,7 @@ namespace Tests.Editor
                 Assert.That(mesh.GetIndexCount(2), Is.EqualTo(originalCurbIndices));
                 Assert.That(mesh.GetIndexCount(1), Is.EqualTo(originalMarkingIndices));
                 Assert.That(history.Redo(), Is.True);
-                Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
+                Assert.That(junction.ConnectedTo, Is.SameAs(connectedEnd));
                 Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
                 AssertMarkingGap(mesh, edge.z - halfSpan, edge.z + halfSpan);
             }

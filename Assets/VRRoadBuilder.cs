@@ -19,6 +19,7 @@ public class VRRoadBuilder : MonoBehaviour
     private int stretchGhostLanes;
 
     private SnapPoint junctionPreview;
+    private SnapPoint endJunctionPreview;
     private LineRenderer snapIndicator;
     private Material snapIndicatorMaterial;
 
@@ -48,6 +49,30 @@ public class VRRoadBuilder : MonoBehaviour
 
     public SnapPoint FindAimedJunction(Ray ray, float reach, int lanes)
     {
+        return FindJunction(ray, reach, lanes, ref junctionPreview);
+    }
+
+    public SnapPoint FindEndJunction(Vector3 tip, Vector3 start, Vector3 forward,
+        int lanes, float minLength, float maxLength, bool canAlignStart)
+    {
+        float radius = Mathf.Clamp(snapRadius, 0.5f, 1f);
+        var ray = new Ray(tip + Vector3.up * radius, Vector3.down);
+        return FindJunction(ray, 2f * radius, lanes, ref endJunctionPreview, (position, outward) =>
+        {
+            if ((position - tip).sqrMagnitude > radius * radius) return false;
+            Vector3 delta = Vector3.ProjectOnPlane(position - start, Vector3.up);
+            Vector3 axis = canAlignStart ? -outward : forward;
+            if (!SnapPoint.HasMatchingAxis(axis, -outward) ||
+                (canAlignStart && !CanAlignSnap(forward, axis))) return false;
+            float length = Vector3.Dot(delta, axis);
+            return length >= minLength - 0.001f && length <= maxLength + 0.001f &&
+                (delta - axis * length).sqrMagnitude <= 0.000001f;
+        }, canAlignStart ? start : (Vector3?)null);
+    }
+
+    private SnapPoint FindJunction(Ray ray, float reach, int lanes, ref SnapPoint preview,
+        System.Func<Vector3, Vector3, bool> isEligible = null, Vector3? approachOrigin = null)
+    {
         RoadCarriageway host = null;
         float distance = 0f;
         int side = 0;
@@ -56,37 +81,39 @@ public class VRRoadBuilder : MonoBehaviour
         float halfWidth = Mathf.Clamp(lanes, 1, 3) * RoadCarriageway.LaneWidth * 0.5f
             + RoadCarriageway.CurbWidth;
         foreach (RoadCarriageway road in RoadCarriageway.ActiveRoads)
-            road.FindJunction(ray, reach, halfWidth, ref miss, ref host, ref distance, ref side);
+            road.FindJunction(ray, reach, halfWidth, ref miss, ref host, ref distance, ref side,
+                isEligible, approachOrigin);
         if (host == null) return null;
 
-        if (junctionPreview == null)
+        if (preview == null)
         {
             var point = new GameObject("Road Junction Preview");
             point.transform.SetParent(transform, false);
-            junctionPreview = point.AddComponent<SnapPoint>();
+            preview = point.AddComponent<SnapPoint>();
         }
-        junctionPreview.JunctionHost = host;
-        junctionPreview.JunctionHalfSpan = host.GetJunctionHalfSpan(side, halfWidth);
-        junctionPreview.JunctionDistance = distance;
-        junctionPreview.JunctionSide = side;
+        preview.JunctionHost = host;
+        preview.JunctionHalfSpan = host.GetJunctionHalfSpan(side, halfWidth);
+        preview.JunctionDistance = distance;
+        preview.JunctionSide = side;
         Vector3 position = host.GetJunctionPosition(distance, side, out Vector3 outward);
-        junctionPreview.transform.SetPositionAndRotation(position, Quaternion.LookRotation(outward));
-        return junctionPreview;
+        preview.transform.SetPositionAndRotation(position, Quaternion.LookRotation(outward));
+        return preview;
     }
 
-    private bool ConnectRoadStart(RoadSegment segment, SnapPoint target)
+    private bool ConnectRoadEnd(SnapPoint end, SnapPoint target)
     {
-        if (target != junctionPreview || target == null)
-            return segment.StartPoint.Connect(target);
+        if (target == null || (target != junctionPreview && target != endJunctionPreview))
+            return end.Connect(target);
 
         RoadCarriageway host = target.JunctionHost;
         if (host == null || !host.isActiveAndEnabled) return false;
-        if (!segment.StartPoint.Connect(target)) return false;
+        if (!end.Connect(target)) return false;
 
         host.KeepJunction(target);
         target.name = "Snap Junction";
         target.transform.SetParent(host.transform, true);
-        junctionPreview = null;
+        if (target == junctionPreview) junctionPreview = null;
+        else endJunctionPreview = null;
         return true;
     }
 
@@ -554,7 +581,7 @@ public class VRRoadBuilder : MonoBehaviour
                 out Vector3 roadEnd, out Vector3 roadTangent, point => SampleCarriagewayHeight(point, item.heightOffset));
             if (preview) return;
             RoadSegment built = AttachCarriageway(road, start, roadEnd, forward, roadTangent, lanes);
-            bool connected = ConnectRoadStart(built, startTarget);
+            bool connected = ConnectRoadEnd(built.StartPoint, startTarget);
             if (startTarget != null && startTarget.JunctionHost != null && !connected)
             {
                 Destroy(road.gameObject);
@@ -731,7 +758,7 @@ public class VRRoadBuilder : MonoBehaviour
                 i == last && endTarget != null ? (float?)endTarget.Position.y : null);
             if (built == null) continue;
             var segment = built.GetComponent<RoadSegment>();
-            bool connected = ConnectRoadStart(segment, previous);
+            bool connected = ConnectRoadEnd(segment.StartPoint, previous);
             if (previous != null && previous.JunctionHost != null && !connected)
             {
                 Destroy(container);
@@ -747,7 +774,14 @@ public class VRRoadBuilder : MonoBehaviour
             return null;
         }
 
-        if (previous.Connect(endTarget))
+        bool connectedEnd = ConnectRoadEnd(previous, endTarget);
+        if (endTarget != null && endTarget.JunctionHost != null && !connectedEnd)
+        {
+            container.SetActive(false);
+            Destroy(container);
+            return null;
+        }
+        if (connectedEnd && endTarget.JunctionHost == null)
             previous.GetComponentInParent<RoadSegment>().CloseSeam(previous, endTarget);
 
         if (item.singleSpan)

@@ -117,7 +117,8 @@ public sealed class RoadCarriageway : MonoBehaviour
     }
 
     internal void FindJunction(Ray ray, float reach, float branchHalfWidth, ref float bestMiss,
-        ref RoadCarriageway host, ref float bestDistance, ref int bestSide)
+        ref RoadCarriageway host, ref float bestDistance, ref int bestSide,
+        System.Func<Vector3, Vector3, bool> isEligible = null, Vector3? approachOrigin = null)
     {
         Bounds bounds = roadCollider.bounds;
         bounds.Expand(2f * Mathf.Sqrt(bestMiss));
@@ -138,13 +139,15 @@ public sealed class RoadCarriageway : MonoBehaviour
                 Vector3 projectedStep = Vector3.ProjectOnPlane(step, ray.direction);
                 float denominator = projectedStep.sqrMagnitude;
                 float fraction = denominator > 0.000001f
-                    ? Mathf.Clamp01(Vector3.Dot(ray.origin - first, projectedStep) / denominator) : 0f;
+                    ? Mathf.Clamp01(Vector3.Dot((approachOrigin ?? ray.origin) - first, projectedStep) / denominator) : 0f;
                 float distance = Mathf.Clamp(Mathf.Lerp(from, to, fraction), halfSpan, length - halfSpan);
-                Vector3 delta = GetJunctionPosition(distance, side, out _) - ray.origin;
+                Vector3 position = GetJunctionPosition(distance, side, out Vector3 outward);
+                Vector3 delta = position - ray.origin;
                 float depth = Vector3.Dot(delta, ray.direction);
                 float miss = (delta - ray.direction * depth).sqrMagnitude;
                 if (miss < bestMiss && depth > 0f && depth <= reach &&
-                    CanOpenJunction(distance, side, halfSpan))
+                    CanOpenJunction(distance, side, halfSpan) &&
+                    (isEligible == null || isEligible(position, outward)))
                 {
                     bestMiss = miss;
                     host = this;

@@ -463,6 +463,9 @@ public class VRConstructionController : MonoBehaviour
                 return axialLength >= MinStretchLength - 0.001f && axialLength <= MaxStretchLength + 0.001f &&
                     (delta - stretchForward * axialLength).sqrMagnitude <= 0.000001f;
             });
+        if (endSnap == null && followsTerrain)
+            endSnap = roadBuilder.FindEndJunction(snapPosition, worldStart, stretchForward,
+                stretchLanes, MinStretchLength, MaxStretchLength, startSnap == null);
         if (endSnap != null)
             lastValidHitPoint = endSnap.Position - offset;
         else if (!preview)
