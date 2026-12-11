@@ -53,6 +53,7 @@ public class BuildableItem : ScriptableObject
 
     [Header("Rotation")]
     public Vector3 rotationOffset = Vector3.zero;
+    public bool keepUpright;
 
     [Header("Bridge Settings")]
     public bool generatePillars = true;

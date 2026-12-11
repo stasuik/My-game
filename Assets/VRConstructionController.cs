@@ -536,17 +536,7 @@ public class VRConstructionController : MonoBehaviour
     {
         if (GetLaserHitPoint(out Vector3 spawnPoint, out Vector3 groundNormal))
         {
-            if (item.useIntersection) groundNormal = Vector3.up;
-            Quaternion spawnRotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
-            Vector3 lookDirection = handTransform.position - spawnPoint;
-            lookDirection.y = 0;
-            if (lookDirection != Vector3.zero)
-            {
-                Quaternion facePlayerRot = Quaternion.LookRotation(lookDirection);
-                spawnRotation = facePlayerRot * Quaternion.FromToRotation(Vector3.up, groundNormal);
-            }
-
-            spawnRotation *= Quaternion.Euler(0, singleRotationOffset, 0);
+            Quaternion spawnRotation = GetSinglePlacementRotation(item, spawnPoint, groundNormal);
 
             GameObject spawned = item.useIntersection
                 ? RoadIntersection.Create(spawnPoint + Vector3.up * item.heightOffset, spawnRotation,
@@ -583,19 +573,18 @@ public class VRConstructionController : MonoBehaviour
             }
         }
 
-        if (item.useIntersection) groundNormal = Vector3.up;
-        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
-        Vector3 lookDir = handTransform.position - hitPoint;
-        lookDir.y = 0;
-        if (lookDir != Vector3.zero)
-        {
-            Quaternion facePlayer = Quaternion.LookRotation(lookDir);
-            rotation = facePlayer * Quaternion.FromToRotation(Vector3.up, groundNormal);
-        }
+        Vector3 position = item.useIntersection ? hitPoint + Vector3.up * item.heightOffset : hitPoint;
+        singleGhost.transform.SetPositionAndRotation(position, GetSinglePlacementRotation(item, hitPoint, groundNormal));
+    }
 
-        singleGhost.transform.position = item.useIntersection ? hitPoint + Vector3.up * item.heightOffset : hitPoint;
-        rotation *= Quaternion.Euler(0, singleRotationOffset, 0);
-        singleGhost.transform.rotation = rotation;
+    private Quaternion GetSinglePlacementRotation(BuildableItem item, Vector3 position, Vector3 normal)
+    {
+        if (item.useIntersection || item.keepUpright) normal = Vector3.up;
+        Quaternion tilt = Quaternion.FromToRotation(Vector3.up, normal);
+        Vector3 lookDir = handTransform.position - position;
+        lookDir.y = 0;
+        Quaternion heading = lookDir != Vector3.zero ? Quaternion.LookRotation(lookDir) : Quaternion.identity;
+        return heading * tilt * Quaternion.Euler(0, singleRotationOffset, 0);
     }
 
     private void ClearSingleGhost()

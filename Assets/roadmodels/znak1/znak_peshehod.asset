@@ -31,6 +31,7 @@ MonoBehaviour:
   stepDistance: 2.8
   heightOffset: 0.04
   rotationOffset: {x: 0, y: 0, z: 0}
+  keepUpright: 1
   requireRoadProximity: 1
   maxRoadDistance: 5
   generatePillars: 1

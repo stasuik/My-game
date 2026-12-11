@@ -1,15 +1,17 @@
 using UnityEngine;
 using UnityEditor;
-using System.IO;
 
 public class SignFixer
 {
     const float SignWidth = 0.6f;
+    const float BoardBottom = 1.5f;
+    const float PostWidth = 0.06f;
 
     [MenuItem("Construction/Fix Sign Prefabs")]
     static void FixAllSigns()
     {
         var mesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+        var postMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/VRTemplateAssets/Materials/Environment/Grey.mat");
 
         var signs = new[]
         {
@@ -69,11 +71,23 @@ public class SignFixer
             mat.SetTextureOffset("_MainTex", Vector2.zero);
             AssetDatabase.CreateAsset(mat, matPath);
 
-            // GameObject with Unity Quad
-            var go = new GameObject(sign.itemName, typeof(MeshFilter), typeof(MeshRenderer));
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(matPath);
-            go.transform.localScale = new Vector3(SignWidth, signHeight, 0.05f);
+            var go = new GameObject(sign.itemName);
+            var board = new GameObject("Board", typeof(MeshFilter), typeof(MeshRenderer));
+            board.transform.SetParent(go.transform, false);
+            board.transform.localPosition = new Vector3(0f, BoardBottom + signHeight * 0.5f, PostWidth * 0.5f);
+            board.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            board.transform.localScale = new Vector3(SignWidth, signHeight, 1f);
+            board.GetComponent<MeshFilter>().sharedMesh = mesh;
+            board.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+
+            var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            post.name = "Post";
+            post.transform.SetParent(go.transform, false);
+            float postHeight = BoardBottom + signHeight * 0.5f;
+            post.transform.localPosition = Vector3.up * (postHeight * 0.5f);
+            post.transform.localScale = new Vector3(PostWidth, postHeight, PostWidth);
+            post.GetComponent<MeshRenderer>().sharedMaterial = postMaterial;
+            Object.DestroyImmediate(post.GetComponent<BoxCollider>());
 
             PrefabUtility.SaveAsPrefabAsset(go, sign.prefabPath);
             Object.DestroyImmediate(go);
@@ -85,6 +99,7 @@ public class SignFixer
             {
                 existing.finalPrefab = prefab;
                 existing.ghostPrefab = prefab;
+                existing.keepUpright = true;
                 EditorUtility.SetDirty(existing);
                 Debug.Log($"Updated existing asset: {sign.assetPath}");
             }
@@ -99,6 +114,7 @@ public class SignFixer
                 asset.stepDistance = 2.8f;
                 asset.heightOffset = 0.04f;
                 asset.rotationOffset = Vector3.zero;
+                asset.keepUpright = true;
                 AssetDatabase.CreateAsset(asset, sign.assetPath);
                 Debug.Log($"Created new asset: {sign.assetPath}");
             }
