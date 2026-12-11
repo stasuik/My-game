@@ -58,9 +58,9 @@ namespace Tests.Editor
             }
         }
 
-        [TestCase(-1)]
-        [TestCase(1)]
-        public void SideJunctionOpensCurbAndRestoresItThroughHistory(int side)
+        [TestCase(-1, 2)]
+        [TestCase(1, 3)]
+        public void SideJunctionClearsCurbAndMarkingsThroughHistory(int side, int lanes)
         {
             var hostRoot = new GameObject("Main road");
             var builderRoot = new GameObject("Road builder");
@@ -73,13 +73,14 @@ namespace Tests.Editor
                 history.Initialize();
                 var builder = builderRoot.AddComponent<VRRoadBuilder>();
                 var carriageway = hostRoot.AddComponent<RoadCarriageway>();
-                carriageway.SetPath(Vector3.zero, Vector3.forward, 20f, 0f, 2, true,
+                carriageway.SetPath(Vector3.zero, Vector3.forward, 20f, 0f, lanes, true,
                     out Vector3 end, out _);
                 var main = hostRoot.AddComponent<RoadSegment>();
-                main.Initialize(Vector3.zero, end, 2);
+                main.Initialize(Vector3.zero, end, lanes);
                 carriageway.Attach(main);
 
-                Vector3 edge = new Vector3(side * 3.5f, 0f, 10f);
+                float halfSpan = RoadCarriageway.LaneWidth * 0.5f;
+                Vector3 edge = new Vector3(side * lanes * halfSpan, 0f, 10f);
                 var ray = new Ray(edge + Vector3.up * 3f, Vector3.down);
                 Assert.That(builder.FindAimedJunction(ray, 2f, 1), Is.Null);
                 var missedRay = new Ray(ray.origin + Vector3.right * side * 2f, ray.direction);
@@ -91,6 +92,7 @@ namespace Tests.Editor
 
                 Mesh mesh = hostRoot.GetComponent<MeshFilter>().sharedMesh;
                 uint originalCurbIndices = mesh.GetIndexCount(2);
+                uint originalMarkingIndices = mesh.GetIndexCount(1);
                 item.useCarriageway = true;
                 item.finalPrefab = hostRoot;
                 Vector3 start = edge - Vector3.up * item.heightOffset;
@@ -100,14 +102,17 @@ namespace Tests.Editor
                 var branchSegment = branch.GetComponentInChildren<RoadSegment>();
                 Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
                 Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
+                AssertMarkingGap(mesh, edge.z - halfSpan, edge.z + halfSpan);
                 Assert.That(builder.FindAimedJunction(ray, 4f, 1), Is.Null);
 
                 Assert.That(history.Undo(), Is.True);
                 Assert.That(junction.ConnectedTo, Is.Null);
                 Assert.That(mesh.GetIndexCount(2), Is.EqualTo(originalCurbIndices));
+                Assert.That(mesh.GetIndexCount(1), Is.EqualTo(originalMarkingIndices));
                 Assert.That(history.Redo(), Is.True);
                 Assert.That(junction.ConnectedTo, Is.SameAs(branchSegment.StartPoint));
                 Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
+                AssertMarkingGap(mesh, edge.z - halfSpan, edge.z + halfSpan);
             }
             finally
             {
@@ -117,6 +122,25 @@ namespace Tests.Editor
                 Object.DestroyImmediate(hostRoot);
                 Object.DestroyImmediate(historyRoot);
             }
+        }
+
+        private static void AssertMarkingGap(Mesh mesh, float from, float to)
+        {
+            Vector3[] vertices = mesh.vertices;
+            int[] indices = mesh.GetTriangles(1);
+            bool beforeGap = false, afterGap = false;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                float a = vertices[indices[i]].z;
+                float b = vertices[indices[i + 1]].z;
+                float c = vertices[indices[i + 2]].z;
+                bool before = Mathf.Max(a, b, c) <= from + 0.001f;
+                bool after = Mathf.Min(a, b, c) >= to - 0.001f;
+                Assert.That(before || after, Is.True, "A marking triangle crosses the junction opening");
+                beforeGap |= before;
+                afterGap |= after;
+            }
+            Assert.That(beforeGap && afterGap, Is.True);
         }
 
         [Test]

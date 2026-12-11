@@ -193,8 +193,9 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     internal void KeepJunction(SnapPoint point)
     {
+        float opening = point.JunctionDistance - point.JunctionHalfSpan;
         int index = junctions.FindIndex(existing => existing != null &&
-            existing.JunctionDistance > point.JunctionDistance);
+            existing.JunctionDistance - existing.JunctionHalfSpan > opening);
         if (index < 0) junctions.Add(point);
         else junctions.Insert(index, point);
         RefreshJunctions();
@@ -261,17 +262,15 @@ public sealed class RoadCarriageway : MonoBehaviour
         AddDeckEnd(vertices, asphalt, 0, -deckEdge, deckEdge);
         AddDeckEnd(vertices, asphalt, length, deckEdge, -deckEdge);
 
-        for (int lane = 1; lane < Lanes; lane++)
+        float markingStart = 0f;
+        foreach (SnapPoint junction in junctions)
         {
-            float line = lane * LaneWidth - halfWidth;
-            // Keep the center divider continuous on a two-lane road; other lane lines are dashed.
-            if (Lanes == 2)
-                AddStrip(vertices, markings, 0, length, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
-            else
-                for (float distance = 0; distance < length; distance += 4f)
-                    AddStrip(vertices, markings, distance, Mathf.Min(distance + 2f, length),
-                        line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+            if (junction == null || junction.ConnectedTo == null) continue;
+            AddMarkings(vertices, markings, markingStart, junction.JunctionDistance - junction.JunctionHalfSpan);
+            markingStart = Mathf.Max(markingStart,
+                Mathf.Min(length, junction.JunctionDistance + junction.JunctionHalfSpan));
         }
+        AddMarkings(vertices, markings, markingStart, length);
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -305,6 +304,30 @@ public sealed class RoadCarriageway : MonoBehaviour
             foreach (SnapPoint end in new[] { segment.StartPoint, segment.EndPoint })
                 if (end.ConnectedTo != null && end.ConnectedTo.JunctionHost == null)
                     segment.CloseSeam(end, end.ConnectedTo);
+        }
+    }
+
+    private void AddMarkings(List<Vector3> vertices, List<int> triangles, float from, float to)
+    {
+        if (to - from <= 0.0001f) return;
+
+        for (int lane = 1; lane < Lanes; lane++)
+        {
+            float line = (lane - Lanes * 0.5f) * LaneWidth;
+            if (Lanes == 2)
+            {
+                AddStrip(vertices, triangles, from, to, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+                continue;
+            }
+
+            // Anchor dashes to the start of the road so they keep their phase across openings.
+            for (float dash = Mathf.Floor(from / 4f) * 4f; dash < to; dash += 4f)
+            {
+                float start = Mathf.Max(from, dash);
+                float end = Mathf.Min(to, dash + 2f);
+                if (end - start > 0.0001f)
+                    AddStrip(vertices, triangles, start, end, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+            }
         }
     }
 
