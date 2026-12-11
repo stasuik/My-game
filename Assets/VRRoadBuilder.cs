@@ -809,13 +809,6 @@ public class VRRoadBuilder : MonoBehaviour
         return container;
     }
 
-    public void SetGhostColor(Color color)
-    {
-        if (ghostContainer == null) return;
-        foreach (var r in ghostContainer.GetComponentsInChildren<MeshRenderer>())
-            r.material.color = color;
-    }
-
     public void ClearGhostRoad()
     {
         if (ghostContainer != null) Destroy(ghostContainer);
@@ -825,18 +818,6 @@ public class VRRoadBuilder : MonoBehaviour
         carriagewayGhost = null;
         stretchGhostItem = null;
         ShowSnapIndicator(null);
-    }
-
-    public float DistanceToNearestRoad(Vector3 position)
-    {
-        RoadSegment[] roads = FindObjectsOfType<RoadSegment>();
-        float minDist = float.MaxValue;
-        for (int i = 0; i < roads.Length; i++)
-        {
-            float dist = Vector3.Distance(position, roads[i].transform.position);
-            if (dist < minDist) minDist = dist;
-        }
-        return minDist;
     }
 
     private void SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item)

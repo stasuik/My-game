@@ -536,12 +536,6 @@ public class VRConstructionController : MonoBehaviour
     {
         if (GetLaserHitPoint(out Vector3 spawnPoint, out Vector3 groundNormal))
         {
-            if (item.requireRoadProximity && roadBuilder.DistanceToNearestRoad(spawnPoint) > item.maxRoadDistance)
-            {
-                Debug.LogWarning("Cannot place " + item.itemName + ": too far from nearest road");
-                return;
-            }
-
             if (item.useIntersection) groundNormal = Vector3.up;
             Quaternion spawnRotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
             Vector3 lookDirection = handTransform.position - spawnPoint;
@@ -602,13 +596,6 @@ public class VRConstructionController : MonoBehaviour
         singleGhost.transform.position = item.useIntersection ? hitPoint + Vector3.up * item.heightOffset : hitPoint;
         rotation *= Quaternion.Euler(0, singleRotationOffset, 0);
         singleGhost.transform.rotation = rotation;
-
-        if (item.requireRoadProximity)
-        {
-            bool tooFar = roadBuilder.DistanceToNearestRoad(hitPoint) > item.maxRoadDistance;
-            foreach (var r in singleGhost.GetComponentsInChildren<MeshRenderer>())
-                r.material.color = tooFar ? Color.red : Color.white;
-        }
     }
 
     private void ClearSingleGhost()

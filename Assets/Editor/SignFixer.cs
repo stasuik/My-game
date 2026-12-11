@@ -99,8 +99,6 @@ public class SignFixer
                 asset.stepDistance = 2.8f;
                 asset.heightOffset = 0.04f;
                 asset.rotationOffset = Vector3.zero;
-                asset.requireRoadProximity = true;
-                asset.maxRoadDistance = 5f;
                 AssetDatabase.CreateAsset(asset, sign.assetPath);
                 Debug.Log($"Created new asset: {sign.assetPath}");
             }
