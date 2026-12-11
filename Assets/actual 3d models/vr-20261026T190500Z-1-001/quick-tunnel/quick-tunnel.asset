@@ -17,7 +17,8 @@ MonoBehaviour:
   category: 1
   finalPrefab: {fileID: 919132149155446097, guid: 17fd1bcd542402743b8327539c7ced2f, type: 3}
   ghostPrefab: {fileID: 919132149155446097, guid: 17fd1bcd542402743b8327539c7ced2f, type: 3}
-  isSplineType: 1
+  isSplineType: 0
+  boreTunnel: 1
   segmentAxis: 2
   anchorAtBase: 1
   snapToTerrain: 0

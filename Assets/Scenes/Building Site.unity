@@ -8566,6 +8566,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   catalog:
   - {fileID: 11400000, guid: b078a653255ef1e41a96d36ae74cfbdd, type: 2}
+  - {fileID: 11400000, guid: f4a559bf3688c4f46beb1b2740c145d1, type: 2}
   - {fileID: 11400000, guid: 3eda0224c04744ddbe3ced8e238771c2, type: 2}
   - {fileID: 11400000, guid: 21f6a66026a358142b066732570aff53, type: 2}
   - {fileID: 11400000, guid: 5882899d21ef67e42b3a362a15356e0a, type: 2}

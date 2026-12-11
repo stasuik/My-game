@@ -1,0 +1,56 @@
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Tests.Editor
+{
+    public class TunnelTerrainTests
+    {
+        [Test]
+        public void TunnelStopsAtFirstExitAndReopensPortalsAfterUndo()
+        {
+            var data = new TerrainData { heightmapResolution = 65, size = new Vector3(64f, 20f, 64f) };
+            var heights = new float[65, 65];
+            for (int z = 0; z < 65; z++)
+            {
+                float firstHill = Mathf.Clamp(Mathf.Min(z - 8, 24 - z), 0, 6);
+                float nextHill = Mathf.Clamp(Mathf.Min(z - 32, 54 - z), 0, 6);
+                for (int x = 0; x < 65; x++) heights[z, x] = Mathf.Max(firstHill, nextHill) / 20f;
+            }
+            data.SetHeights(0, 0, heights);
+            GameObject terrainObject = Terrain.CreateTerrainGameObject(data);
+            var tunnel = new GameObject("Test tunnel");
+            try
+            {
+                var terrain = terrainObject.GetComponent<Terrain>();
+                Vector3 start = new Vector3(32f, 0.04f, 8f);
+                Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.forward, out Vector3 end), Is.True);
+                Assert.That(end.z, Is.EqualTo(24f).Within(0.5f));
+                Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.right, out _), Is.False);
+
+                var cut = tunnel.AddComponent<TunnelTerrainCut>();
+                Assert.That(cut.TryOpen(terrain, start, end), Is.True);
+                TerrainData current = terrain.terrainData;
+                Assert.That(current, Is.Not.SameAs(data));
+                Assert.That(terrainObject.GetComponent<TerrainCollider>().terrainData, Is.SameAs(current));
+                Assert.That(current.IsHole(32, 9), Is.True);
+                Assert.That(current.IsHole(32, 22), Is.True);
+                Assert.That(current.IsHole(32, 16), Is.False);
+                Assert.That(current.IsHole(20, 9), Is.False);
+                Assert.That(data.IsHole(32, 9), Is.False);
+
+                tunnel.SetActive(false);
+                Assert.That(current.IsHole(32, 9), Is.False);
+                Assert.That(current.IsHole(32, 22), Is.False);
+                tunnel.SetActive(true);
+                Assert.That(current.IsHole(32, 9), Is.True);
+                Assert.That(current.IsHole(32, 22), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(tunnel);
+                Object.DestroyImmediate(terrainObject);
+                Object.DestroyImmediate(data);
+            }
+        }
+    }
+}

@@ -516,6 +516,13 @@ public class VRRoadBuilder : MonoBehaviour
             var (localStart, localEnd) = GetDeckEnds(prefab, item, bounds);
             int along = item.LongitudinalAxis;
             Quaternion offset = Quaternion.Euler(GetRotationOffset(item));
+            if (item.boreTunnel)
+            {
+                int up = along == 1 ? 2 : 1;
+                int across = 3 - along - up;
+                scale[across] = TunnelTerrainCut.Width / Mathf.Max(bounds.size[across], 0.001f);
+                scale[up] = TunnelTerrainCut.Height / Mathf.Max(bounds.size[up], 0.001f);
+            }
             Vector3 delta = Vector3.Scale(localEnd - localStart, scale);
             if (Vector3.Dot(offset * delta, Vector3.forward) < -0.001f)
             {
@@ -818,6 +825,39 @@ public class VRRoadBuilder : MonoBehaviour
         carriagewayGhost = null;
         stretchGhostItem = null;
         ShowSnapIndicator(null);
+    }
+
+    public GameObject PlaceTerrainTunnel(BuildableItem item, Terrain surface, Vector3 start, Vector3 end,
+        GameObject preview = null, bool isGhost = false)
+    {
+        GameObject prefab = isGhost && item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
+        if (prefab == null || !TryGetSegmentBounds(prefab, item, out _)) return null;
+
+        if (preview != null)
+        {
+            PositionSegment(preview, prefab, item, start, end);
+            return preview;
+        }
+
+        Vector3 heightOffset = Vector3.up * item.heightOffset;
+        GameObject tunnel = SpawnSegment(prefab, start - heightOffset, end - heightOffset, item, null, isGhost, 2);
+        if (tunnel == null || isGhost) return tunnel;
+
+        var cut = tunnel.AddComponent<TunnelTerrainCut>();
+        if (!cut.TryOpen(surface, start, end))
+        {
+            tunnel.SetActive(false);
+            Destroy(tunnel);
+            return null;
+        }
+
+        var teleport = tunnel.AddComponent<UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation.TeleportationArea>();
+        teleport.interactionLayers = 1 << 31;
+        teleport.matchDirectionalInput = false;
+        teleport.filterSelectionByHitNormal = true;
+        teleport.upNormalToleranceDegrees = 30f;
+        UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(tunnel, item.itemName));
+        return tunnel;
     }
 
     private void SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item)

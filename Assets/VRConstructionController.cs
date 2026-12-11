@@ -534,6 +534,19 @@ public class VRConstructionController : MonoBehaviour
 
     private void HandleSinglePlacement(BuildableItem item)
     {
+        if (item.boreTunnel)
+        {
+            if (!TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end) ||
+                roadBuilder.PlaceTerrainTunnel(item, terrain, start, end) == null)
+                RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Наведитесь на основание возвышенности с выходом с другой стороны");
+            else
+            {
+                ClearSingleGhost();
+                singleRotationOffset = 0f;
+            }
+            return;
+        }
+
         if (GetLaserHitPoint(out Vector3 spawnPoint, out Vector3 groundNormal))
         {
             Quaternion spawnRotation = GetSinglePlacementRotation(item, spawnPoint, groundNormal);
@@ -553,6 +566,15 @@ public class VRConstructionController : MonoBehaviour
 
     private void UpdateSingleGhost(BuildableItem item)
     {
+        if (item.boreTunnel)
+        {
+            if (TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end))
+                singleGhost = roadBuilder.PlaceTerrainTunnel(item, terrain, start, end, singleGhost, true);
+            else
+                ClearSingleGhost();
+            return;
+        }
+
         if (!GetLaserHitPoint(out Vector3 hitPoint, out Vector3 groundNormal))
         {
             ClearSingleGhost();
@@ -585,6 +607,20 @@ public class VRConstructionController : MonoBehaviour
         lookDir.y = 0;
         Quaternion heading = lookDir != Vector3.zero ? Quaternion.LookRotation(lookDir) : Quaternion.identity;
         return heading * tilt * Quaternion.Euler(0, singleRotationOffset, 0);
+    }
+
+    private bool TryGetTunnelPath(BuildableItem item, out Terrain terrain, out Vector3 start, out Vector3 end)
+    {
+        terrain = null;
+        start = end = Vector3.zero;
+        var ray = new Ray(handTransform.position, handTransform.forward);
+        if (!Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance, roadBuilder.terrainLayer) ||
+            !(hit.collider is TerrainCollider) || !hit.collider.TryGetComponent(out terrain))
+            return false;
+
+        start = hit.point + Vector3.up * item.heightOffset;
+        Vector3 direction = Quaternion.Euler(0f, singleRotationOffset, 0f) * ray.direction;
+        return TunnelTerrainCut.TryFindExit(terrain, start, direction, out end);
     }
 
     private void ClearSingleGhost()
