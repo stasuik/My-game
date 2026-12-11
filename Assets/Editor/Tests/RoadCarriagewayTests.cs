@@ -18,8 +18,8 @@ namespace Tests.Editor
                 road.SetPath(Vector3.zero, Vector3.forward, 10f, 0f, lanes, curbs, out _, out _);
                 Mesh mesh = root.GetComponent<MeshFilter>().sharedMesh;
 
-                // One asphalt strip: 20 intervals at half-meter spacing, two triangles per interval.
-                Assert.That(mesh.GetIndexCount(0), Is.EqualTo(120u));
+                // Top, bottom and both sides have 20 intervals each, plus two end caps.
+                Assert.That(mesh.GetIndexCount(0), Is.EqualTo(492u));
                 Assert.That(mesh.bounds.center.x, Is.EqualTo(0f).Within(0.001f));
                 Assert.That(mesh.bounds.size.x,
                     Is.EqualTo(lanes * RoadCarriageway.LaneWidth + (curbs ? 0.36f : 0f)).Within(0.001f));
@@ -122,6 +122,7 @@ namespace Tests.Editor
                 {
                     Vector3 vertex = branchMesh.transform.TransformPoint(branchVertices[index]);
                     if (Mathf.Abs(vertex.x - edge.x) <= 0.001f &&
+                        Mathf.Abs(Mathf.Abs(vertex.z - edge.z) - halfSpan) <= 0.001f &&
                         Mathf.Abs(vertex.y - vertex.z * grade) <= 0.001f)
                         seamVertices++;
                 }
@@ -147,6 +148,81 @@ namespace Tests.Editor
                 Object.DestroyImmediate(builderRoot);
                 Object.DestroyImmediate(hostRoot);
                 Object.DestroyImmediate(historyRoot);
+            }
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void JunctionOnCurveUsesActualEdgeSamples(int side)
+        {
+            var hostRoot = new GameObject("Curved host");
+            var builderRoot = new GameObject("Road builder");
+            var branchRoot = new GameObject("Branch");
+            try
+            {
+                var host = hostRoot.AddComponent<RoadCarriageway>();
+                host.SetPath(Vector3.zero, Vector3.forward, 20f, 60f, 2, false,
+                    out Vector3 end, out Vector3 tangent, point => point.z * 0.15f);
+                var segment = hostRoot.AddComponent<RoadSegment>();
+                segment.Initialize(Vector3.zero, end, Vector3.forward, tangent, 2);
+                host.Attach(segment);
+
+                int edgeIndex = side < 0 ? 0 : 1;
+                Vector3[] hostVertices = hostRoot.GetComponent<MeshFilter>().sharedMesh.vertices;
+                Vector3 edge = hostVertices[40 + edgeIndex];
+                Vector3 outward = Quaternion.Euler(0, 30f, 0) * Vector3.right * side;
+                var builder = builderRoot.AddComponent<VRRoadBuilder>();
+                SnapPoint junction = builder.FindEndJunction(edge, edge + outward * 6f, -outward, 1, 2f, 30f, true);
+                Assert.That(junction, Is.Not.Null);
+                var branch = branchRoot.AddComponent<RoadCarriageway>();
+                branch.SetPath(junction.Position, junction.Forward, 6f, 0f, 1, false,
+                    out _, out _, startSnap: junction);
+                Vector3[] branchVertices = branchRoot.GetComponent<MeshFilter>().sharedMesh.vertices;
+
+                for (int section = 18; section <= 22; section++)
+                {
+                    Vector3 expected = hostVertices[2 * section + edgeIndex];
+                    Assert.That(System.Array.Exists(branchVertices, vertex =>
+                        (branchRoot.transform.TransformPoint(vertex) - expected).sqrMagnitude < 0.000001f), Is.True);
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(branchRoot);
+                Object.DestroyImmediate(builderRoot);
+                Object.DestroyImmediate(hostRoot);
+            }
+        }
+
+        [Test]
+        public void IntersectionHasFourIndependentLaneMatchedExits()
+        {
+            GameObject intersection = RoadIntersection.Create(Vector3.one, Quaternion.Euler(0, 35, 0), 2, false);
+            var roadRoot = new GameObject("Road");
+            try
+            {
+                SnapPoint[] exits = intersection.GetComponentsInChildren<SnapPoint>();
+                Assert.That(exits.Length, Is.EqualTo(4));
+                foreach (SnapPoint exit in exits)
+                {
+                    Assert.That(exit.Available, Is.True);
+                    Assert.That(Vector3.Dot((exit.Position - intersection.transform.position).normalized, exit.Forward),
+                        Is.EqualTo(1f).Within(0.001f));
+                }
+
+                var segment = roadRoot.AddComponent<RoadSegment>();
+                segment.Initialize(exits[0].Position, exits[0].Position + exits[0].Forward * 6f, 1);
+                Assert.That(segment.StartPoint.Connect(exits[0]), Is.False);
+                segment.SetLaneCount(2);
+                Assert.That(segment.StartPoint.Connect(exits[0]), Is.True);
+                Assert.That(exits[1].Available, Is.True);
+                roadRoot.SetActive(false);
+                Assert.That(exits[0].Available, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(roadRoot);
+                Object.DestroyImmediate(intersection);
             }
         }
 

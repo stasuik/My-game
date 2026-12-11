@@ -339,11 +339,14 @@ public class VRConstructionController : MonoBehaviour
     {
         bool hitGround = GetLaserHitPoint(out cursor, out _);
         Ray ray = new Ray(handTransform.position, handTransform.forward);
-        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor));
+        int lanes = item.stretchWithController ? buildManager.RoadLanes : 1;
+        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor),
+            isEligible: candidate => candidate.AcceptsLanes(lanes));
 
         Vector3 offset = Vector3.up * item.heightOffset;
         if (target == null && hitGround)
-            target = roadBuilder.FindNearestSnapPoint(cursor + offset);
+            target = roadBuilder.FindNearestSnapPoint(cursor + offset,
+                isEligible: candidate => candidate.AcceptsLanes(lanes));
         if (target == null && item.useCarriageway && item.stretchWithController)
             target = roadBuilder.FindAimedJunction(ray, GetSnapReach(ray, hitGround, cursor), buildManager.RoadLanes);
         if (target != null)
@@ -362,13 +365,13 @@ public class VRConstructionController : MonoBehaviour
             startSnap, candidate =>
             {
                 Vector3 direction = candidate.Position - origin;
-                return SnapPoint.HasMatchingAxis(direction, -candidate.Forward) &&
+                return candidate.AcceptsLanes(1) && SnapPoint.HasMatchingAxis(direction, -candidate.Forward) &&
                     (!alignStart || SnapPoint.HasMatchingAxis(direction, startSnap.Forward));
             });
 
         if (target == null && hitGround)
             target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap,
-                origin, alignStart ? startSnap.Forward : Vector3.zero);
+                origin, alignStart ? startSnap.Forward : Vector3.zero, candidate => candidate.AcceptsLanes(1));
         if (target != null)
             cursor = target.Position - offset;
         if (target == null && alignStart && item.singleSpan)
@@ -453,6 +456,7 @@ public class VRConstructionController : MonoBehaviour
         endSnap = roadBuilder.FindNearestSnapPoint(snapPosition, startSnap,
             followsTerrain ? (Vector3?)null : worldStart, stretchForward, candidate =>
             {
+                if (!candidate.AcceptsLanes(stretchLanes)) return false;
                 Vector3 delta = candidate.Position - worldStart;
                 if (followsTerrain)
                 {
@@ -538,6 +542,7 @@ public class VRConstructionController : MonoBehaviour
                 return;
             }
 
+            if (item.useIntersection) groundNormal = Vector3.up;
             Quaternion spawnRotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
             Vector3 lookDirection = handTransform.position - spawnPoint;
             lookDirection.y = 0;
@@ -549,7 +554,10 @@ public class VRConstructionController : MonoBehaviour
 
             spawnRotation *= Quaternion.Euler(0, singleRotationOffset, 0);
 
-            GameObject spawned = Instantiate(item.finalPrefab, spawnPoint, spawnRotation);
+            GameObject spawned = item.useIntersection
+                ? RoadIntersection.Create(spawnPoint + Vector3.up * item.heightOffset, spawnRotation,
+                    buildManager.RoadLanes, false)
+                : Instantiate(item.finalPrefab, spawnPoint, spawnRotation);
             singleRotationOffset = 0f;
             roadBuilder.ClearGhostRoad();
 
@@ -569,13 +577,19 @@ public class VRConstructionController : MonoBehaviour
 
         if (singleGhost == null)
         {
-            GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
-            if (prefab == null) return;
-            singleGhost = Instantiate(prefab);
-            foreach (var col in singleGhost.GetComponentsInChildren<Collider>())
-                Destroy(col);
+            if (item.useIntersection)
+                singleGhost = RoadIntersection.Create(hitPoint, Quaternion.identity, buildManager.RoadLanes, true);
+            else
+            {
+                GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
+                if (prefab == null) return;
+                singleGhost = Instantiate(prefab);
+                foreach (var col in singleGhost.GetComponentsInChildren<Collider>())
+                    Destroy(col);
+            }
         }
 
+        if (item.useIntersection) groundNormal = Vector3.up;
         Quaternion rotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
         Vector3 lookDir = handTransform.position - hitPoint;
         lookDir.y = 0;
@@ -585,7 +599,7 @@ public class VRConstructionController : MonoBehaviour
             rotation = facePlayer * Quaternion.FromToRotation(Vector3.up, groundNormal);
         }
 
-        singleGhost.transform.position = hitPoint;
+        singleGhost.transform.position = item.useIntersection ? hitPoint + Vector3.up * item.heightOffset : hitPoint;
         rotation *= Quaternion.Euler(0, singleRotationOffset, 0);
         singleGhost.transform.rotation = rotation;
 

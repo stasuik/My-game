@@ -67,11 +67,12 @@ public class VRRoadBuilder : MonoBehaviour
             float length = Vector3.Dot(delta, axis);
             return length >= minLength - 0.001f && length <= maxLength + 0.001f &&
                 (delta - axis * length).sqrMagnitude <= 0.000001f;
-        }, canAlignStart ? start : (Vector3?)null);
+        }, canAlignStart ? start : (Vector3?)null, forward);
     }
 
     private SnapPoint FindJunction(Ray ray, float reach, int lanes, ref SnapPoint preview,
-        System.Func<Vector3, Vector3, bool> isEligible = null, Vector3? approachOrigin = null)
+        System.Func<Vector3, Vector3, bool> isEligible = null, Vector3? approachOrigin = null,
+        Vector3? approachForward = null)
     {
         RoadCarriageway host = null;
         float distance = 0f;
@@ -82,7 +83,7 @@ public class VRRoadBuilder : MonoBehaviour
             + RoadCarriageway.CurbWidth;
         foreach (RoadCarriageway road in RoadCarriageway.ActiveRoads)
             road.FindJunction(ray, reach, halfWidth, ref miss, ref host, ref distance, ref side,
-                isEligible, approachOrigin);
+                isEligible, approachOrigin, approachForward);
         if (host == null) return null;
 
         if (preview == null)
@@ -573,7 +574,8 @@ public class VRRoadBuilder : MonoBehaviour
         if (!preview)
         {
             ClearGhostRoad();
-            if (startTarget != null && (!startTarget.Available || !startTarget.MatchesEnd(start, forward)))
+            if (startTarget != null && (!startTarget.Available || !startTarget.AcceptsLanes(lanes) ||
+                !startTarget.MatchesEnd(start, forward)))
                 return;
         }
 
@@ -736,7 +738,8 @@ public class VRRoadBuilder : MonoBehaviour
     {
         ClearGhostRoad();
         if (points.Count < 2 || item.finalPrefab == null) return null;
-        if ((startTarget != null && !startTarget.Available) || (endTarget != null && !endTarget.Available))
+        if ((startTarget != null && (!startTarget.Available || !startTarget.AcceptsLanes(lanesCount))) ||
+            (endTarget != null && (!endTarget.Available || !endTarget.AcceptsLanes(lanesCount))))
             return null;
 
         Vector3 offset = Vector3.up * item.heightOffset;
