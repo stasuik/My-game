@@ -75,14 +75,15 @@ namespace Tests.Editor
                 history.Initialize();
                 var builder = builderRoot.AddComponent<VRRoadBuilder>();
                 var carriageway = hostRoot.AddComponent<RoadCarriageway>();
+                const float grade = 0.2f;
                 carriageway.SetPath(Vector3.zero, Vector3.forward, 20f, 0f, lanes, true,
-                    out Vector3 end, out _);
+                    out Vector3 end, out Vector3 tangent, point => point.z * grade);
                 var main = hostRoot.AddComponent<RoadSegment>();
-                main.Initialize(Vector3.zero, end, lanes);
+                main.Initialize(Vector3.zero, end, Vector3.forward, tangent, lanes);
                 carriageway.Attach(main);
 
                 float halfSpan = RoadCarriageway.LaneWidth * 0.5f;
-                Vector3 edge = new Vector3(side * lanes * halfSpan, 0f, 10f);
+                Vector3 edge = new Vector3(side * lanes * halfSpan, 10f * grade, 10f);
                 Vector3 outward = Vector3.right * side;
                 var ray = new Ray(edge + Vector3.up * 3f, Vector3.down);
                 Assert.That(builder.FindAimedJunction(ray, 2f, 1), Is.Null);
@@ -113,6 +114,19 @@ namespace Tests.Editor
                 var branchSegment = branch.GetComponentInChildren<RoadSegment>();
                 SnapPoint connectedEnd = attachEnd ? branchSegment.EndPoint : branchSegment.StartPoint;
                 Assert.That(junction.ConnectedTo, Is.SameAs(connectedEnd));
+                var branchMesh = branch.GetComponentInChildren<MeshFilter>();
+                Vector3[] branchVertices = branchMesh.sharedMesh.vertices;
+                int[] deck = branchMesh.sharedMesh.GetTriangles(0);
+                int seamVertices = 0;
+                foreach (int index in new System.Collections.Generic.HashSet<int>(deck))
+                {
+                    Vector3 vertex = branchMesh.transform.TransformPoint(branchVertices[index]);
+                    if (Mathf.Abs(vertex.x - edge.x) <= 0.001f &&
+                        Mathf.Abs(vertex.y - vertex.z * grade) <= 0.001f)
+                        seamVertices++;
+                }
+                Assert.That(seamVertices, Is.EqualTo(2),
+                    "Both top corners of the branch must sit on the sloped main road");
                 Assert.That(mesh.GetIndexCount(2), Is.LessThan(originalCurbIndices));
                 AssertMarkingGap(mesh, edge.z - halfSpan, edge.z + halfSpan);
                 Assert.That(builder.FindAimedJunction(ray, 4f, 1), Is.Null);

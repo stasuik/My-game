@@ -23,6 +23,8 @@ public sealed class RoadCarriageway : MonoBehaviour
     private Vector3 right;
     private float length;
     private float radians;
+    private float startCrossfall;
+    private float endCrossfall;
     private const float SampleSpacing = 0.5f;
     private readonly List<float> heights = new List<float>();
     private Mesh mesh;
@@ -32,7 +34,8 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     public void SetPath(Vector3 start, Vector3 direction, float distance, float angle,
         int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
-        System.Func<Vector3, float> groundHeight = null, float? endHeight = null)
+        System.Func<Vector3, float> groundHeight = null, float? endHeight = null,
+        SnapPoint startSnap = null, SnapPoint endSnap = null)
     {
         transform.position = start;
         forward = direction.normalized;
@@ -69,6 +72,9 @@ public sealed class RoadCarriageway : MonoBehaviour
         Sample(length, out Vector3 center, out _, out endForward);
         if (heights.Count > 0) center.y = heights[heights.Count - 1];
         end = start + center;
+        float halfWidth = Mathf.Clamp(lanes, 1, 3) * LaneWidth * 0.5f;
+        startCrossfall = GetJunctionCrossfall(startSnap, right, halfWidth);
+        endCrossfall = GetJunctionCrossfall(endSnap, Vector3.Cross(Vector3.up, endForward), halfWidth);
         Rebuild(lanes, curbs);
     }
 
@@ -183,7 +189,7 @@ public sealed class RoadCarriageway : MonoBehaviour
     internal Vector3 GetJunctionPosition(float distance, int side, out Vector3 outward)
     {
         Sample(distance, out Vector3 center, out Vector3 across, out _);
-        center.y = GetPathHeight(distance);
+        center.y = GetSurfaceHeight(distance, side * Lanes * LaneWidth * 0.5f);
         outward = across * side;
         return transform.position + center + outward * (Lanes * LaneWidth * 0.5f);
     }
@@ -216,6 +222,27 @@ public sealed class RoadCarriageway : MonoBehaviour
         float index = distance / length * sections;
         int lower = Mathf.Clamp(Mathf.FloorToInt(index), 0, sections - 1);
         return Mathf.Lerp(heights[lower], heights[lower + 1], index - lower);
+    }
+
+    private static float GetJunctionCrossfall(SnapPoint point, Vector3 branchRight, float halfWidth)
+    {
+        RoadCarriageway host = point != null ? point.JunctionHost : null;
+        if (host == null) return 0f;
+        host.Sample(point.JunctionDistance, out _, out _, out Vector3 tangent);
+        float span = host.GetJunctionHalfSpan(point.JunctionSide, halfWidth);
+        float from = Mathf.Max(0f, point.JunctionDistance - span);
+        float to = Mathf.Min(host.length, point.JunctionDistance + span);
+        float edge = point.JunctionSide * host.Lanes * LaneWidth * 0.5f;
+        return (host.GetSurfaceHeight(to, edge) - host.GetSurfaceHeight(from, edge)) *
+            Vector3.Dot(branchRight, tangent) / (2f * halfWidth);
+    }
+
+    private float GetSurfaceHeight(float distance, float lateral)
+    {
+        float blendLength = Mathf.Min(2f, length * 0.5f);
+        float crossfall = startCrossfall * (1f - Mathf.Clamp01(distance / blendLength))
+            + endCrossfall * (1f - Mathf.Clamp01((length - distance) / blendLength));
+        return GetPathHeight(distance) + lateral * crossfall;
     }
 
     private void Sample(float distance, out Vector3 center, out Vector3 across, out Vector3 tangent)
@@ -355,10 +382,8 @@ public sealed class RoadCarriageway : MonoBehaviour
         float firstOffset, float secondOffset)
     {
         Sample(distance, out Vector3 center, out Vector3 across, out _);
-        if (heights.Count > 0) center.y = distance == 0 ? heights[0] : heights[heights.Count - 1];
-
-        Vector3 first = center + across * firstOffset;
-        Vector3 second = center + across * secondOffset;
+        Vector3 first = center + across * firstOffset + Vector3.up * GetSurfaceHeight(distance, firstOffset);
+        Vector3 second = center + across * secondOffset + Vector3.up * GetSurfaceHeight(distance, secondOffset);
         int index = vertices.Count;
         vertices.Add(first);
         vertices.Add(second);
@@ -382,10 +407,9 @@ public sealed class RoadCarriageway : MonoBehaviour
         {
             float distance = section == first - 1 ? from : section == last + 1 ? to : length * section / sections;
             Sample(distance, out Vector3 center, out Vector3 across, out _);
-            center.y = GetPathHeight(distance);
             int i = vertices.Count;
-            vertices.Add(center + across * left + Vector3.up * leftHeight);
-            vertices.Add(center + across * rightOffset + Vector3.up * rightHeight);
+            vertices.Add(center + across * left + Vector3.up * (GetSurfaceHeight(distance, left) + leftHeight));
+            vertices.Add(center + across * rightOffset + Vector3.up * (GetSurfaceHeight(distance, rightOffset) + rightHeight));
             if (section == first - 1) continue;
             triangles.Add(i - 2);
             triangles.Add(i);

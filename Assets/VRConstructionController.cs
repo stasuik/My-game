@@ -223,7 +223,7 @@ public class VRConstructionController : MonoBehaviour
                     float length = Mathf.Clamp(roadBuilder.GetSegmentLength(currentItem),
                         MinStretchLength, MaxStretchLength);
                     roadBuilder.DrawStretchGhost(cursor, cursor + GetStretchForward(target) * length,
-                        currentItem, buildManager.RoadLanes);
+                        currentItem, buildManager.RoadLanes, startSnap: target);
                 }
                 roadBuilder.ShowSnapIndicator(target);
             }
@@ -473,7 +473,7 @@ public class VRConstructionController : MonoBehaviour
 
         if (preview)
         {
-            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes, endSnap);
+            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes, endSnap, startSnap);
             roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
         }
     }
