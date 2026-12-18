@@ -223,7 +223,7 @@ public class VRConstructionController : MonoBehaviour
                     float length = Mathf.Clamp(roadBuilder.GetSegmentLength(currentItem),
                         MinStretchLength, MaxStretchLength);
                     roadBuilder.DrawStretchGhost(cursor, cursor + GetStretchForward(target) * length,
-                        currentItem, buildManager.RoadLanes);
+                        currentItem, buildManager.RoadLanes, startSnap: target);
                 }
                 roadBuilder.ShowSnapIndicator(target);
             }
@@ -339,11 +339,14 @@ public class VRConstructionController : MonoBehaviour
     {
         bool hitGround = GetLaserHitPoint(out cursor, out _);
         Ray ray = new Ray(handTransform.position, handTransform.forward);
-        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor));
+        int lanes = item.stretchWithController ? buildManager.RoadLanes : 1;
+        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor),
+            isEligible: candidate => candidate.AcceptsLanes(lanes));
 
         Vector3 offset = Vector3.up * item.heightOffset;
         if (target == null && hitGround)
-            target = roadBuilder.FindNearestSnapPoint(cursor + offset);
+            target = roadBuilder.FindNearestSnapPoint(cursor + offset,
+                isEligible: candidate => candidate.AcceptsLanes(lanes));
         if (target == null && item.useCarriageway && item.stretchWithController)
             target = roadBuilder.FindAimedJunction(ray, GetSnapReach(ray, hitGround, cursor), buildManager.RoadLanes);
         if (target != null)
@@ -362,13 +365,13 @@ public class VRConstructionController : MonoBehaviour
             startSnap, candidate =>
             {
                 Vector3 direction = candidate.Position - origin;
-                return SnapPoint.HasMatchingAxis(direction, -candidate.Forward) &&
+                return candidate.AcceptsLanes(1) && SnapPoint.HasMatchingAxis(direction, -candidate.Forward) &&
                     (!alignStart || SnapPoint.HasMatchingAxis(direction, startSnap.Forward));
             });
 
         if (target == null && hitGround)
             target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap,
-                origin, alignStart ? startSnap.Forward : Vector3.zero);
+                origin, alignStart ? startSnap.Forward : Vector3.zero, candidate => candidate.AcceptsLanes(1));
         if (target != null)
             cursor = target.Position - offset;
         if (target == null && alignStart && item.singleSpan)
@@ -453,6 +456,7 @@ public class VRConstructionController : MonoBehaviour
         endSnap = roadBuilder.FindNearestSnapPoint(snapPosition, startSnap,
             followsTerrain ? (Vector3?)null : worldStart, stretchForward, candidate =>
             {
+                if (!candidate.AcceptsLanes(stretchLanes)) return false;
                 Vector3 delta = candidate.Position - worldStart;
                 if (followsTerrain)
                 {
@@ -463,6 +467,9 @@ public class VRConstructionController : MonoBehaviour
                 return axialLength >= MinStretchLength - 0.001f && axialLength <= MaxStretchLength + 0.001f &&
                     (delta - stretchForward * axialLength).sqrMagnitude <= 0.000001f;
             });
+        if (endSnap == null && followsTerrain)
+            endSnap = roadBuilder.FindEndJunction(snapPosition, worldStart, stretchForward,
+                stretchLanes, MinStretchLength, MaxStretchLength, startSnap == null);
         if (endSnap != null)
             lastValidHitPoint = endSnap.Position - offset;
         else if (!preview)
@@ -470,7 +477,7 @@ public class VRConstructionController : MonoBehaviour
 
         if (preview)
         {
-            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes, endSnap);
+            roadBuilder.DrawStretchGhost(buildPoints[0], lastValidHitPoint, stretchItem, stretchLanes, endSnap, startSnap);
             roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
         }
     }
@@ -527,26 +534,27 @@ public class VRConstructionController : MonoBehaviour
 
     private void HandleSinglePlacement(BuildableItem item)
     {
+        if (item.boreTunnel)
+        {
+            if (!TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end) ||
+                roadBuilder.PlaceTerrainTunnel(item, terrain, start, end) == null)
+                RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Наведитесь на основание возвышенности с выходом с другой стороны");
+            else
+            {
+                ClearSingleGhost();
+                singleRotationOffset = 0f;
+            }
+            return;
+        }
+
         if (GetLaserHitPoint(out Vector3 spawnPoint, out Vector3 groundNormal))
         {
-            if (item.requireRoadProximity && roadBuilder.DistanceToNearestRoad(spawnPoint) > item.maxRoadDistance)
-            {
-                Debug.LogWarning("Cannot place " + item.itemName + ": too far from nearest road");
-                return;
-            }
+            Quaternion spawnRotation = GetSinglePlacementRotation(item, spawnPoint, groundNormal);
 
-            Quaternion spawnRotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
-            Vector3 lookDirection = handTransform.position - spawnPoint;
-            lookDirection.y = 0;
-            if (lookDirection != Vector3.zero)
-            {
-                Quaternion facePlayerRot = Quaternion.LookRotation(lookDirection);
-                spawnRotation = facePlayerRot * Quaternion.FromToRotation(Vector3.up, groundNormal);
-            }
-
-            spawnRotation *= Quaternion.Euler(0, singleRotationOffset, 0);
-
-            GameObject spawned = Instantiate(item.finalPrefab, spawnPoint, spawnRotation);
+            GameObject spawned = item.useIntersection
+                ? RoadIntersection.Create(spawnPoint + Vector3.up * item.heightOffset, spawnRotation,
+                    buildManager.RoadLanes, false)
+                : Instantiate(item.finalPrefab, spawnPoint, spawnRotation);
             singleRotationOffset = 0f;
             roadBuilder.ClearGhostRoad();
 
@@ -558,6 +566,15 @@ public class VRConstructionController : MonoBehaviour
 
     private void UpdateSingleGhost(BuildableItem item)
     {
+        if (item.boreTunnel)
+        {
+            if (TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end))
+                singleGhost = roadBuilder.PlaceTerrainTunnel(item, terrain, start, end, singleGhost, true);
+            else
+                ClearSingleGhost();
+            return;
+        }
+
         if (!GetLaserHitPoint(out Vector3 hitPoint, out Vector3 groundNormal))
         {
             ClearSingleGhost();
@@ -566,32 +583,44 @@ public class VRConstructionController : MonoBehaviour
 
         if (singleGhost == null)
         {
-            GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
-            if (prefab == null) return;
-            singleGhost = Instantiate(prefab);
-            foreach (var col in singleGhost.GetComponentsInChildren<Collider>())
-                Destroy(col);
+            if (item.useIntersection)
+                singleGhost = RoadIntersection.Create(hitPoint, Quaternion.identity, buildManager.RoadLanes, true);
+            else
+            {
+                GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
+                if (prefab == null) return;
+                singleGhost = Instantiate(prefab);
+                foreach (var col in singleGhost.GetComponentsInChildren<Collider>())
+                    Destroy(col);
+            }
         }
 
-        Quaternion rotation = Quaternion.FromToRotation(Vector3.up, groundNormal);
-        Vector3 lookDir = handTransform.position - hitPoint;
+        Vector3 position = item.useIntersection ? hitPoint + Vector3.up * item.heightOffset : hitPoint;
+        singleGhost.transform.SetPositionAndRotation(position, GetSinglePlacementRotation(item, hitPoint, groundNormal));
+    }
+
+    private Quaternion GetSinglePlacementRotation(BuildableItem item, Vector3 position, Vector3 normal)
+    {
+        if (item.useIntersection || item.keepUpright) normal = Vector3.up;
+        Quaternion tilt = Quaternion.FromToRotation(Vector3.up, normal);
+        Vector3 lookDir = handTransform.position - position;
         lookDir.y = 0;
-        if (lookDir != Vector3.zero)
-        {
-            Quaternion facePlayer = Quaternion.LookRotation(lookDir);
-            rotation = facePlayer * Quaternion.FromToRotation(Vector3.up, groundNormal);
-        }
+        Quaternion heading = lookDir != Vector3.zero ? Quaternion.LookRotation(lookDir) : Quaternion.identity;
+        return heading * tilt * Quaternion.Euler(0, singleRotationOffset, 0);
+    }
 
-        singleGhost.transform.position = hitPoint;
-        rotation *= Quaternion.Euler(0, singleRotationOffset, 0);
-        singleGhost.transform.rotation = rotation;
+    private bool TryGetTunnelPath(BuildableItem item, out Terrain terrain, out Vector3 start, out Vector3 end)
+    {
+        terrain = null;
+        start = end = Vector3.zero;
+        var ray = new Ray(handTransform.position, handTransform.forward);
+        if (!Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance, roadBuilder.terrainLayer) ||
+            !(hit.collider is TerrainCollider) || !hit.collider.TryGetComponent(out terrain))
+            return false;
 
-        if (item.requireRoadProximity)
-        {
-            bool tooFar = roadBuilder.DistanceToNearestRoad(hitPoint) > item.maxRoadDistance;
-            foreach (var r in singleGhost.GetComponentsInChildren<MeshRenderer>())
-                r.material.color = tooFar ? Color.red : Color.white;
-        }
+        start = hit.point + Vector3.up * item.heightOffset;
+        Vector3 direction = Quaternion.Euler(0f, singleRotationOffset, 0f) * ray.direction;
+        return TunnelTerrainCut.TryFindExit(terrain, start, direction, out end);
     }
 
     private void ClearSingleGhost()

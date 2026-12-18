@@ -1,15 +1,16 @@
 using UnityEngine;
 using UnityEditor;
-using System.IO;
 
 public class SignFixer
 {
     const float SignWidth = 0.6f;
+    const float BoardBottom = 1.5f;
+    const float PostWidth = 0.06f;
 
     [MenuItem("Construction/Fix Sign Prefabs")]
     static void FixAllSigns()
     {
-        var mesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+        var postMaterial = AssetDatabase.LoadAssetAtPath<Material>("Assets/VRTemplateAssets/Materials/Environment/Grey.mat");
 
         var signs = new[]
         {
@@ -19,6 +20,7 @@ public class SignFixer
                 assetPath = "Assets/roadmodels/znak1/znak1.asset",
                 prefabPath = "Assets/roadmodels/znak1/znak_glavnaya_doroga.prefab",
                 itemName = "Знак «Главная дорога»",
+                shape = SignFace.Shape.MainRoadDiagram,
             },
             new SignData
             {
@@ -26,6 +28,7 @@ public class SignFixer
                 assetPath = "Assets/roadmodels/znak1/znak_peshehod.asset",
                 prefabPath = "Assets/roadmodels/znak1/znak_peshehod.prefab",
                 itemName = "Знак «Пешеход»",
+                shape = SignFace.Shape.PedestrianCrossing,
             },
             new SignData
             {
@@ -33,6 +36,7 @@ public class SignFixer
                 assetPath = "Assets/roadmodels/znak2/znak2.asset",
                 prefabPath = "Assets/roadmodels/znak2/znak_stop.prefab",
                 itemName = "Знак «Стоп»",
+                shape = SignFace.Shape.NoStopping,
             },
             new SignData
             {
@@ -40,6 +44,7 @@ public class SignFixer
                 assetPath = "Assets/roadmodels/znak3/znak3.asset",
                 prefabPath = "Assets/roadmodels/znak3/znak3.prefab",
                 itemName = "Знак 3",
+                shape = SignFace.Shape.PriorityRoad,
             },
         };
 
@@ -51,9 +56,6 @@ public class SignFixer
                 Debug.LogWarning($"Texture not found: {sign.texPath}");
                 continue;
             }
-
-            float aspect = (float)tex.width / tex.height;
-            float signHeight = SignWidth / aspect;
 
             // Material
             string matPath = sign.prefabPath.Replace(".prefab", ".mat");
@@ -69,11 +71,24 @@ public class SignFixer
             mat.SetTextureOffset("_MainTex", Vector2.zero);
             AssetDatabase.CreateAsset(mat, matPath);
 
-            // GameObject with Unity Quad
-            var go = new GameObject(sign.itemName, typeof(MeshFilter), typeof(MeshRenderer));
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(matPath);
-            go.transform.localScale = new Vector3(SignWidth, signHeight, 0.05f);
+            var go = new GameObject(sign.itemName);
+            var board = new GameObject("Board", typeof(MeshFilter), typeof(MeshRenderer), typeof(SignFace));
+            board.transform.SetParent(go.transform, false);
+            float postHeight = BoardBottom + SignWidth * 0.5f;
+            board.transform.localPosition = new Vector3(0f, postHeight, PostWidth * 0.5f + 0.015f);
+            board.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            board.transform.localScale = new Vector3(SignWidth, SignWidth, 1f);
+            board.GetComponent<SignFace>().SetShape(sign.shape);
+            board.GetComponent<MeshFilter>().sharedMesh = null;
+            board.GetComponent<MeshRenderer>().sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+
+            var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            post.name = "Post";
+            post.transform.SetParent(go.transform, false);
+            post.transform.localPosition = Vector3.up * (postHeight * 0.5f);
+            post.transform.localScale = new Vector3(PostWidth, postHeight, PostWidth);
+            post.GetComponent<MeshRenderer>().sharedMaterial = postMaterial;
+            Object.DestroyImmediate(post.GetComponent<BoxCollider>());
 
             PrefabUtility.SaveAsPrefabAsset(go, sign.prefabPath);
             Object.DestroyImmediate(go);
@@ -85,6 +100,7 @@ public class SignFixer
             {
                 existing.finalPrefab = prefab;
                 existing.ghostPrefab = prefab;
+                existing.keepUpright = true;
                 EditorUtility.SetDirty(existing);
                 Debug.Log($"Updated existing asset: {sign.assetPath}");
             }
@@ -99,13 +115,12 @@ public class SignFixer
                 asset.stepDistance = 2.8f;
                 asset.heightOffset = 0.04f;
                 asset.rotationOffset = Vector3.zero;
-                asset.requireRoadProximity = true;
-                asset.maxRoadDistance = 5f;
+                asset.keepUpright = true;
                 AssetDatabase.CreateAsset(asset, sign.assetPath);
                 Debug.Log($"Created new asset: {sign.assetPath}");
             }
 
-            Debug.Log($"{sign.itemName}: quad {SignWidth} x {signHeight:F3} (aspect {aspect:F3})");
+            Debug.Log($"{sign.itemName}: {sign.shape}");
         }
 
         // Fix old material Y-offset
@@ -129,5 +144,6 @@ public class SignFixer
         public string assetPath;
         public string prefabPath;
         public string itemName;
+        public SignFace.Shape shape;
     }
 }

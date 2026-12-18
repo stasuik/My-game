@@ -26,6 +26,8 @@ public class BuildableItem : ScriptableObject
     public BuildableItem curbVariant;
     public bool useCarriageway;
     public bool carriagewayCurbs;
+    public bool useIntersection;
+    public bool boreTunnel;
 
     [Header("Режим постройки")]
     public bool isSplineType = false;       // true: протягивание (дорога, мост), false: ставится в одну точку
@@ -52,10 +54,7 @@ public class BuildableItem : ScriptableObject
 
     [Header("Rotation")]
     public Vector3 rotationOffset = Vector3.zero;
-
-    [Header("Road Proximity")]
-    public bool requireRoadProximity = false;
-    public float maxRoadDistance = 5f;
+    public bool keepUpright;
 
     [Header("Bridge Settings")]
     public bool generatePillars = true;

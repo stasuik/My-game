@@ -23,6 +23,9 @@ public sealed class RoadCarriageway : MonoBehaviour
     private Vector3 right;
     private float length;
     private float radians;
+    private readonly List<(float lateral, Vector3 correction)> startProfile = new();
+    private readonly List<(float lateral, Vector3 correction)> endProfile = new();
+    private readonly SortedSet<float> deckCuts = new();
     private const float SampleSpacing = 0.5f;
     private readonly List<float> heights = new List<float>();
     private Mesh mesh;
@@ -32,7 +35,8 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     public void SetPath(Vector3 start, Vector3 direction, float distance, float angle,
         int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
-        System.Func<Vector3, float> groundHeight = null, float? endHeight = null)
+        System.Func<Vector3, float> groundHeight = null, float? endHeight = null,
+        SnapPoint startSnap = null, SnapPoint endSnap = null)
     {
         transform.position = start;
         forward = direction.normalized;
@@ -69,6 +73,8 @@ public sealed class RoadCarriageway : MonoBehaviour
         Sample(length, out Vector3 center, out _, out endForward);
         if (heights.Count > 0) center.y = heights[heights.Count - 1];
         end = start + center;
+        BuildJunctionProfile(startProfile, startSnap, start, right);
+        BuildJunctionProfile(endProfile, endSnap, end, Vector3.Cross(Vector3.up, endForward));
         Rebuild(lanes, curbs);
     }
 
@@ -110,14 +116,18 @@ public sealed class RoadCarriageway : MonoBehaviour
     private bool HasConnectedJunction()
     {
         if (segment.StartPoint.ConnectedTo?.JunctionHost != null ||
-            segment.EndPoint.ConnectedTo?.JunctionHost != null) return true;
+            segment.EndPoint.ConnectedTo?.JunctionHost != null ||
+            segment.StartPoint.ConnectedTo?.RequiredLanes > 0 ||
+            segment.EndPoint.ConnectedTo?.RequiredLanes > 0) return true;
         foreach (SnapPoint junction in junctions)
             if (junction != null && junction.ConnectedTo != null) return true;
         return false;
     }
 
     internal void FindJunction(Ray ray, float reach, float branchHalfWidth, ref float bestMiss,
-        ref RoadCarriageway host, ref float bestDistance, ref int bestSide)
+        ref RoadCarriageway host, ref float bestDistance, ref int bestSide,
+        System.Func<Vector3, Vector3, bool> isEligible = null, Vector3? approachOrigin = null,
+        Vector3? approachForward = null)
     {
         Bounds bounds = roadCollider.bounds;
         bounds.Expand(2f * Mathf.Sqrt(bestMiss));
@@ -128,8 +138,25 @@ public sealed class RoadCarriageway : MonoBehaviour
         {
             float halfSpan = GetJunctionHalfSpan(side, branchHalfWidth);
             if (length <= 2f * halfSpan) continue;
+            bool useArcProjection = approachForward.HasValue && Mathf.Abs(radians) >= 0.0001f;
+            float arcDistance = 0f;
+            if (useArcProjection)
+            {
+                Vector3 across = -approachForward.Value * side;
+                if (approachOrigin.HasValue)
+                {
+                    float radius = length / radians;
+                    Vector3 center = transform.position + right * radius;
+                    across = (center - approachOrigin.Value) * Mathf.Sign(radius);
+                }
+                float theta = Mathf.Atan2(-Vector3.Dot(across, forward), Vector3.Dot(across, right));
+                arcDistance = theta * length / radians;
+                if (arcDistance < halfSpan || arcDistance > length - halfSpan) continue;
+            }
+
             Vector3 first = GetJunctionPosition(0f, side, out _);
-            for (int section = 1; section <= sections; section++)
+            int candidates = useArcProjection ? 1 : sections;
+            for (int section = 1; section <= candidates; section++)
             {
                 float from = length * (section - 1) / sections;
                 float to = length * section / sections;
@@ -138,13 +165,16 @@ public sealed class RoadCarriageway : MonoBehaviour
                 Vector3 projectedStep = Vector3.ProjectOnPlane(step, ray.direction);
                 float denominator = projectedStep.sqrMagnitude;
                 float fraction = denominator > 0.000001f
-                    ? Mathf.Clamp01(Vector3.Dot(ray.origin - first, projectedStep) / denominator) : 0f;
-                float distance = Mathf.Clamp(Mathf.Lerp(from, to, fraction), halfSpan, length - halfSpan);
-                Vector3 delta = GetJunctionPosition(distance, side, out _) - ray.origin;
+                    ? Mathf.Clamp01(Vector3.Dot((approachOrigin ?? ray.origin) - first, projectedStep) / denominator) : 0f;
+                float distance = useArcProjection ? arcDistance :
+                    Mathf.Clamp(Mathf.Lerp(from, to, fraction), halfSpan, length - halfSpan);
+                Vector3 position = GetJunctionPosition(distance, side, out Vector3 outward);
+                Vector3 delta = position - ray.origin;
                 float depth = Vector3.Dot(delta, ray.direction);
                 float miss = (delta - ray.direction * depth).sqrMagnitude;
                 if (miss < bestMiss && depth > 0f && depth <= reach &&
-                    CanOpenJunction(distance, side, halfSpan))
+                    CanOpenJunction(distance, side, halfSpan) &&
+                    (isEligible == null || isEligible(position, outward)))
                 {
                     bestMiss = miss;
                     host = this;
@@ -179,10 +209,9 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     internal Vector3 GetJunctionPosition(float distance, int side, out Vector3 outward)
     {
-        Sample(distance, out Vector3 center, out Vector3 across, out _);
-        center.y = GetPathHeight(distance);
+        Sample(distance, out _, out Vector3 across, out _);
         outward = across * side;
-        return transform.position + center + outward * (Lanes * LaneWidth * 0.5f);
+        return transform.position + GetDeckVertex(distance, side * Lanes * LaneWidth * 0.5f);
     }
 
     internal bool CanConnectJunction(SnapPoint point) =>
@@ -193,8 +222,9 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     internal void KeepJunction(SnapPoint point)
     {
+        float opening = point.JunctionDistance - point.JunctionHalfSpan;
         int index = junctions.FindIndex(existing => existing != null &&
-            existing.JunctionDistance > point.JunctionDistance);
+            existing.JunctionDistance - existing.JunctionHalfSpan > opening);
         if (index < 0) junctions.Add(point);
         else junctions.Insert(index, point);
         RefreshJunctions();
@@ -212,6 +242,55 @@ public sealed class RoadCarriageway : MonoBehaviour
         float index = distance / length * sections;
         int lower = Mathf.Clamp(Mathf.FloorToInt(index), 0, sections - 1);
         return Mathf.Lerp(heights[lower], heights[lower + 1], index - lower);
+    }
+
+    private static void BuildJunctionProfile(List<(float lateral, Vector3 correction)> profile,
+        SnapPoint point, Vector3 branchCenter, Vector3 branchRight)
+    {
+        profile.Clear();
+        RoadCarriageway host = point != null ? point.JunctionHost : null;
+        if (host == null) return;
+
+        // Use the host mesh's actual edge, including the chords between samples on a curve.
+        int sections = Mathf.Max(1, Mathf.CeilToInt(host.length / SampleSpacing));
+        float from = point.JunctionDistance - point.JunctionHalfSpan;
+        float to = point.JunctionDistance + point.JunctionHalfSpan;
+        int first = Mathf.Max(0, Mathf.FloorToInt(from / host.length * sections));
+        int last = Mathf.Min(sections, Mathf.CeilToInt(to / host.length * sections));
+        float edge = point.JunctionSide * host.Lanes * LaneWidth * 0.5f;
+        for (int section = first; section <= last; section++)
+        {
+            Vector3 delta = host.transform.position + host.GetDeckVertex(host.length * section / sections, edge)
+                - branchCenter;
+            float lateral = Vector3.Dot(delta, branchRight);
+            profile.Add((lateral, delta - branchRight * lateral));
+        }
+        profile.Sort((a, b) => a.lateral.CompareTo(b.lateral));
+    }
+
+    private static Vector3 SampleJunctionProfile(List<(float lateral, Vector3 correction)> profile, float lateral)
+    {
+        if (profile.Count == 0) return Vector3.zero;
+        for (int i = 1; i < profile.Count; i++)
+        {
+            if (lateral > profile[i].lateral) continue;
+            float fraction = Mathf.InverseLerp(profile[i - 1].lateral, profile[i].lateral, lateral);
+            return Vector3.Lerp(profile[i - 1].correction, profile[i].correction, fraction);
+        }
+        return profile[profile.Count - 1].correction;
+    }
+
+    private Vector3 GetDeckVertex(float distance, float lateral)
+    {
+        Sample(distance, out Vector3 center, out Vector3 across, out _);
+        center.y = GetPathHeight(distance);
+        Vector3 vertex = center + across * lateral;
+        float blendLength = Mathf.Min(2f, length * 0.5f);
+        if (distance < blendLength && startProfile.Count > 0)
+            vertex += SampleJunctionProfile(startProfile, lateral) * (1f - distance / blendLength);
+        if (length - distance < blendLength && endProfile.Count > 0)
+            vertex += SampleJunctionProfile(endProfile, lateral) * (1f - (length - distance) / blendLength);
+        return vertex;
     }
 
     private void Sample(float distance, out Vector3 center, out Vector3 across, out Vector3 tangent)
@@ -255,23 +334,33 @@ public sealed class RoadCarriageway : MonoBehaviour
         var markings = new List<int>();
         var curbFaces = new List<int>();
         float halfWidth = Lanes * LaneWidth * 0.5f;
-        AddStrip(vertices, asphalt, 0, length, -halfWidth, 0, halfWidth, 0);
         float deckEdge = halfWidth + (Curbs ? CurbWidth : 0f);
-        AddStrip(vertices, asphalt, 0, length, deckEdge, -DeckThickness, -deckEdge, -DeckThickness);
-        AddDeckEnd(vertices, asphalt, 0, -deckEdge, deckEdge);
-        AddDeckEnd(vertices, asphalt, length, deckEdge, -deckEdge);
+        deckCuts.Clear();
+        foreach (var sample in startProfile) deckCuts.Add(sample.lateral);
+        foreach (var sample in endProfile) deckCuts.Add(sample.lateral);
+        AddDeckAcross(vertices, asphalt, halfWidth, 0f);
+        AddDeckAcross(vertices, asphalt, deckEdge, -DeckThickness);
 
-        for (int lane = 1; lane < Lanes; lane++)
+        float capStart = -deckEdge;
+        foreach (float cut in deckCuts)
         {
-            float line = lane * LaneWidth - halfWidth;
-            // Keep the center divider continuous on a two-lane road; other lane lines are dashed.
-            if (Lanes == 2)
-                AddStrip(vertices, markings, 0, length, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
-            else
-                for (float distance = 0; distance < length; distance += 4f)
-                    AddStrip(vertices, markings, distance, Mathf.Min(distance + 2f, length),
-                        line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+            if (cut <= capStart + 0.0001f || cut >= deckEdge - 0.0001f) continue;
+            AddDeckEnd(vertices, asphalt, 0, capStart, cut);
+            AddDeckEnd(vertices, asphalt, length, cut, capStart);
+            capStart = cut;
         }
+        AddDeckEnd(vertices, asphalt, 0, capStart, deckEdge);
+        AddDeckEnd(vertices, asphalt, length, deckEdge, capStart);
+
+        float markingStart = 0f;
+        foreach (SnapPoint junction in junctions)
+        {
+            if (junction == null || junction.ConnectedTo == null) continue;
+            AddMarkings(vertices, markings, markingStart, junction.JunctionDistance - junction.JunctionHalfSpan);
+            markingStart = Mathf.Max(markingStart,
+                Mathf.Min(length, junction.JunctionDistance + junction.JunctionHalfSpan));
+        }
+        AddMarkings(vertices, markings, markingStart, length);
 
         for (int side = -1; side <= 1; side += 2)
         {
@@ -308,6 +397,48 @@ public sealed class RoadCarriageway : MonoBehaviour
         }
     }
 
+    private void AddDeckAcross(List<Vector3> vertices, List<int> triangles, float halfWidth, float height)
+    {
+        float from = -halfWidth;
+        foreach (float cut in deckCuts)
+        {
+            if (cut <= from + 0.0001f || cut >= halfWidth - 0.0001f) continue;
+            AddDeckPanel(vertices, triangles, from, cut, height);
+            from = cut;
+        }
+        AddDeckPanel(vertices, triangles, from, halfWidth, height);
+    }
+
+    private void AddDeckPanel(List<Vector3> vertices, List<int> triangles, float from, float to, float height)
+    {
+        if (height == 0f) AddStrip(vertices, triangles, 0, length, from, height, to, height);
+        else AddStrip(vertices, triangles, 0, length, to, height, from, height);
+    }
+
+    private void AddMarkings(List<Vector3> vertices, List<int> triangles, float from, float to)
+    {
+        if (to - from <= 0.0001f) return;
+
+        for (int lane = 1; lane < Lanes; lane++)
+        {
+            float line = (lane - Lanes * 0.5f) * LaneWidth;
+            if (Lanes == 2)
+            {
+                AddStrip(vertices, triangles, from, to, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+                continue;
+            }
+
+            // Anchor dashes to the start of the road so they keep their phase across openings.
+            for (float dash = Mathf.Floor(from / 4f) * 4f; dash < to; dash += 4f)
+            {
+                float start = Mathf.Max(from, dash);
+                float end = Mathf.Min(to, dash + 2f);
+                if (end - start > 0.0001f)
+                    AddStrip(vertices, triangles, start, end, line - 0.06f, 0.008f, line + 0.06f, 0.008f);
+            }
+        }
+    }
+
     private void AddRoadEdge(List<Vector3> vertices, List<int> asphalt, List<int> curbs,
         float from, float to, int side, float halfWidth, bool hasCurb)
     {
@@ -328,11 +459,8 @@ public sealed class RoadCarriageway : MonoBehaviour
     private void AddDeckEnd(List<Vector3> vertices, List<int> triangles, float distance,
         float firstOffset, float secondOffset)
     {
-        Sample(distance, out Vector3 center, out Vector3 across, out _);
-        if (heights.Count > 0) center.y = distance == 0 ? heights[0] : heights[heights.Count - 1];
-
-        Vector3 first = center + across * firstOffset;
-        Vector3 second = center + across * secondOffset;
+        Vector3 first = GetDeckVertex(distance, firstOffset);
+        Vector3 second = GetDeckVertex(distance, secondOffset);
         int index = vertices.Count;
         vertices.Add(first);
         vertices.Add(second);
@@ -355,11 +483,9 @@ public sealed class RoadCarriageway : MonoBehaviour
         for (int section = first - 1; section <= last + 1; section++)
         {
             float distance = section == first - 1 ? from : section == last + 1 ? to : length * section / sections;
-            Sample(distance, out Vector3 center, out Vector3 across, out _);
-            center.y = GetPathHeight(distance);
             int i = vertices.Count;
-            vertices.Add(center + across * left + Vector3.up * leftHeight);
-            vertices.Add(center + across * rightOffset + Vector3.up * rightHeight);
+            vertices.Add(GetDeckVertex(distance, left) + Vector3.up * leftHeight);
+            vertices.Add(GetDeckVertex(distance, rightOffset) + Vector3.up * rightHeight);
             if (section == first - 1) continue;
             triangles.Add(i - 2);
             triangles.Add(i);

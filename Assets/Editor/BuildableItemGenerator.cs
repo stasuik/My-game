@@ -143,8 +143,6 @@ public class BuildableItemGenerator : EditorWindow
         so.category = roadway ? BuildCategory.Roadway : BuildCategory.Roadside;
         so.isSplineType = false;          // протягивание включать вручную, если модель — кусок дороги
         so.snapToTerrain = true;
-        so.requireRoadProximity = !roadway; // придорожные объекты ставятся только рядом с дорогой
-        so.maxRoadDistance = 5f;
         so.generatePillars = false;
 
         string path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + Path.GetFileName(folder).ToLower().Replace(" ", "_") + ".asset");
