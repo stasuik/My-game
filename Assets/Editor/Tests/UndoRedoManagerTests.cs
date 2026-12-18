@@ -2,6 +2,7 @@ using System;
 using NUnit.Framework;
 using RoadBuilder.Core.History;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace RoadBuilder.Tests
 {
@@ -243,6 +244,7 @@ namespace RoadBuilder.Tests
             _manager.RegisterCommand(cmd);
 
             bool result = false;
+            LogAssert.Expect(LogType.Error, "[UndoRedoManager] Ошибка при отмене команды 'Faulty': Simulated undo failure");
             Assert.DoesNotThrow(() => { result = _manager.Undo(); });
             Assert.IsFalse(result);
         }
@@ -255,6 +257,7 @@ namespace RoadBuilder.Tests
             _manager.Undo();
 
             bool result = false;
+            LogAssert.Expect(LogType.Error, "[UndoRedoManager] Ошибка при повторе команды 'Faulty': Simulated execute failure");
             Assert.DoesNotThrow(() => { result = _manager.Redo(); });
             Assert.IsFalse(result);
         }
