@@ -10,6 +10,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private const float InitialSegmentLength = 20f;
 
     private Terrain surface;
+    internal Terrain Surface => surface;
     private TerrainData editableData;
     private Vector2Int origin;
     private bool[,] previous;
@@ -19,7 +20,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private GameObject portalTransition;
     private Mesh portalMesh;
 
-    public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end)
+    public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end,
+        bool continuation = false)
     {
         end = start;
         direction = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
@@ -44,7 +46,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             if (middle > start.y + ExitTolerance) enteredHill = true;
             if (!enteredHill && distance > 8f) return false;
             coveredDistance = lowest >= roof ? coveredDistance + step : 0f;
-            if (coveredDistance >= 2f) crossedHill = true;
+            if (coveredDistance >= 2f || (continuation && distance == 0f && lowest >= roof)) crossedHill = true;
 
             if (crossedHill && highest <= start.y + ExitTolerance)
             {
@@ -59,9 +61,10 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         return false;
     }
 
-    public static bool TryGetPlacementEnd(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end)
+    public static bool TryGetPlacementEnd(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end,
+        bool continuation = false)
     {
-        if (TryFindExit(terrain, start, direction, out end)) return true;
+        if (TryFindExit(terrain, start, direction, out end, continuation)) return true;
 
         // Start a tunnel segment even when the automatic search cannot reach the other side.
         direction = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
@@ -96,9 +99,10 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         return true;
     }
 
-    public bool TryOpen(Terrain terrain, Vector3 start, Vector3 end)
+    public bool TryOpen(Terrain terrain, Vector3 start, Vector3 end, TunnelTerrainCut neighbor = null)
     {
-        if (editableData != null || terrain == null || terrain.terrainData == null ||
+        if (surface != null || terrain == null || terrain.terrainData == null ||
+            (neighbor != null && neighbor.Surface != terrain) ||
             !terrain.TryGetComponent<TerrainCollider>(out _)) return false;
         Vector3 direction = end - start;
         float length = direction.magnitude;
@@ -140,13 +144,18 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 if (Mathf.Max(a, b, c, d) < start.y - ExitTolerance) continue;
 
                 // Existing openings are left under their original owner's control.
-                if (!previous[z - z0, x - x0]) return false;
+                if (!previous[z - z0, x - x0])
+                {
+                    if (neighbor != null && neighbor.OwnsHole(x, z)) continue;
+                    return false;
+                }
                 opened[z - z0, x - x0] = false;
                 changed = true;
             }
-        if (!changed) return false;
+        if (!changed && neighbor == null) return false;
 
         surface = terrain;
+        if (!changed) return true;
         if (!terrain.TryGetComponent(out TerrainTunnelSurface editable))
             editable = terrain.gameObject.AddComponent<TerrainTunnelSurface>();
         editableData = editable.GetEditableData();
@@ -154,6 +163,14 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         CreatePortalTransition(editable, start, direction, length);
         Apply(opened);
         return true;
+    }
+
+    private bool OwnsHole(int x, int z)
+    {
+        x -= origin.x;
+        z -= origin.y;
+        return previous != null && opened != null && x >= 0 && z >= 0 &&
+            x < opened.GetLength(1) && z < opened.GetLength(0) && previous[z, x] && !opened[z, x];
     }
 
     private void CreateSlopeCover(TerrainTunnelSurface editable, float roofHeight)

@@ -159,9 +159,12 @@ public class VRRoadBuilder : MonoBehaviour
         snapIndicator.enabled = true;
     }
 
+    private readonly Dictionary<Mesh, Mesh> tunnelExteriorMeshes = new Dictionary<Mesh, Mesh>();
+
     private void OnDestroy()
     {
         if (snapIndicatorMaterial != null) Destroy(snapIndicatorMaterial);
+        foreach (Mesh mesh in tunnelExteriorMeshes.Values) Destroy(mesh);
     }
 
     public bool CanAlignSnap(Vector3 approach, Vector3 alignedDirection)
@@ -828,7 +831,7 @@ public class VRRoadBuilder : MonoBehaviour
     }
 
     public GameObject PlaceTerrainTunnel(BuildableItem item, Terrain surface, Vector3 start, Vector3 end,
-        GameObject preview = null, bool isGhost = false)
+        GameObject preview = null, bool isGhost = false, SnapPoint startTarget = null)
     {
         GameObject prefab = isGhost && item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
         if (prefab == null || !TryGetSegmentBounds(prefab, item, out _)) return null;
@@ -841,10 +844,15 @@ public class VRRoadBuilder : MonoBehaviour
 
         Vector3 heightOffset = Vector3.up * item.heightOffset;
         GameObject tunnel = SpawnSegment(prefab, start - heightOffset, end - heightOffset, item, null, isGhost, 2);
-        if (tunnel == null || isGhost) return tunnel;
+        if (tunnel == null) return null;
+        AddTunnelExterior(tunnel);
+        if (isGhost) return tunnel;
 
+        var segment = tunnel.GetComponent<RoadSegment>();
+        TunnelTerrainCut neighbor = startTarget != null ? startTarget.GetComponentInParent<TunnelTerrainCut>() : null;
         var cut = tunnel.AddComponent<TunnelTerrainCut>();
-        if (!cut.TryOpen(surface, start, end))
+        if ((startTarget != null && (neighbor == null || !segment.StartPoint.Connect(startTarget))) ||
+            !cut.TryOpen(surface, start, end, neighbor))
         {
             tunnel.SetActive(false);
             Destroy(tunnel);
@@ -858,6 +866,44 @@ public class VRRoadBuilder : MonoBehaviour
         teleport.upNormalToleranceDegrees = 30f;
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(tunnel, item.itemName));
         return tunnel;
+    }
+
+    private void AddTunnelExterior(GameObject tunnel)
+    {
+        foreach (MeshFilter filter in tunnel.GetComponentsInChildren<MeshFilter>())
+        {
+            Mesh source = filter.sharedMesh;
+            if (source == null || !source.isReadable || !filter.TryGetComponent(out MeshRenderer renderer))
+                continue;
+
+            if (!tunnelExteriorMeshes.TryGetValue(source, out Mesh exterior))
+            {
+                exterior = Instantiate(source);
+                exterior.name = source.name + " exterior";
+                for (int submesh = 0; submesh < source.subMeshCount; submesh++)
+                {
+                    if (source.GetTopology(submesh) != MeshTopology.Triangles) continue;
+                    int[] indices = source.GetTriangles(submesh);
+                    for (int i = 0; i < indices.Length; i += 3)
+                        (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+                    exterior.SetTriangles(indices, submesh, false);
+                }
+
+                Vector3[] normals = exterior.normals;
+                for (int i = 0; i < normals.Length; i++) normals[i] = -normals[i];
+                exterior.normals = normals;
+                Vector4[] tangents = exterior.tangents;
+                for (int i = 0; i < tangents.Length; i++) tangents[i].w = -tangents[i].w;
+                exterior.tangents = tangents;
+                tunnelExteriorMeshes.Add(source, exterior);
+            }
+
+            var outside = new GameObject("Tunnel exterior");
+            outside.layer = filter.gameObject.layer;
+            outside.transform.SetParent(filter.transform, false);
+            outside.AddComponent<MeshFilter>().sharedMesh = exterior;
+            outside.AddComponent<MeshRenderer>().sharedMaterials = renderer.sharedMaterials;
+        }
     }
 
     private void SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item)
