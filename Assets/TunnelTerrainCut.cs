@@ -257,7 +257,17 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             indices[index + 5] = first + 3;
         }
 
-        exteriorMesh = new Mesh { name = "Opaque tunnel shell", vertices = vertices, uv = uv, triangles = indices };
+        var shellVertices = new List<Vector3>(vertices);
+        var shellUVs = new List<Vector2>(uv);
+        var shellTriangles = new List<int>(indices);
+        AppendExposedCasing(start, end, right, shellVertices, shellUVs, shellTriangles);
+
+        exteriorMesh = new Mesh { name = "Tunnel shell and casing" };
+        if (shellVertices.Count > ushort.MaxValue)
+            exteriorMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        exteriorMesh.SetVertices(shellVertices);
+        exteriorMesh.SetUVs(0, shellUVs);
+        exteriorMesh.SetTriangles(shellTriangles, 0);
         exteriorMesh.RecalculateNormals();
         exteriorMesh.RecalculateTangents();
         var exterior = new GameObject("Tunnel exterior");
@@ -265,6 +275,96 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         exterior.transform.SetParent(transform, false);
         exterior.AddComponent<MeshFilter>().sharedMesh = exteriorMesh;
         exterior.AddComponent<MeshRenderer>().sharedMaterial = material;
+    }
+
+    private void AppendExposedCasing(Vector3 start, Vector3 end, Vector3 right,
+        List<Vector3> vertices, List<Vector2> uv, List<int> triangles)
+    {
+        float length = Vector3.Distance(start, end);
+        Vector3 forward = (end - start).normalized;
+        const float thickness = 0.12f;
+        float halfWidth = Width * 0.5f + thickness;
+        float top = Height + thickness;
+        int steps = Mathf.CeilToInt(length / 0.5f);
+        bool inRun = false;
+        int runStart = 0;
+        for (int step = 0; step < steps; step++)
+        {
+            bool exposed = IsExposed(start + forward * (length * (step + 0.5f) / steps));
+            if (exposed && !inRun) runStart = step;
+            if (!exposed && inRun)
+                AddRun(length * runStart / steps, length * step / steps);
+            inRun = exposed;
+        }
+        if (inRun) AddRun(length * runStart / steps, length);
+
+        bool IsExposed(Vector3 center)
+        {
+            return BelowRoof(center - right * halfWidth) ||
+                BelowRoof(center) || BelowRoof(center + right * halfWidth);
+        }
+
+        bool BelowRoof(Vector3 point)
+        {
+            return !TryHeight(surface, point, out float terrainHeight) || terrainHeight < point.y + top;
+        }
+
+        void AddRun(float from, float to)
+        {
+            Vector3 a = start + forward * from;
+            Vector3 b = start + forward * to;
+            Vector3 side = right * halfWidth;
+            Vector3 up = Vector3.up * top;
+            AddFace(a - side, b - side, a - side + up, b - side + up);
+            AddFace(a - side + up, b - side + up, a + side + up, b + side + up);
+            AddFace(b + side, a + side, b + side + up, a + side + up);
+            if (from == 0f) AddPortalFrame(a - forward * 0.01f, right);
+            if (to == length) AddPortalFrame(b + forward * 0.01f, -right);
+        }
+
+        void AddPortalFrame(Vector3 center, Vector3 across)
+        {
+            // Close the rectangular corners around the arch while leaving the passage clear.
+            float archWidth = Width * 0.5f;
+            Vector3 up = Vector3.up * top;
+            Vector3 left = center - across * archWidth;
+            Vector3 rightEdge = center + across * archWidth;
+            AddFace(left, center - across * halfWidth, left + up, center - across * halfWidth + up);
+            AddFace(center + across * halfWidth, rightEdge, center + across * halfWidth + up, rightEdge + up);
+
+            Vector3 previousArch = left;
+            Vector3 previousTop = left + up;
+            for (int i = 1; i <= ArchSegments; i++)
+            {
+                float angle = Mathf.PI * i / ArchSegments;
+                Vector3 basePoint = center - across * (archWidth * Mathf.Cos(angle));
+                Vector3 arch = basePoint + Vector3.up * (Height * Mathf.Sin(angle));
+                Vector3 edge = basePoint + up;
+                AddFace(arch, previousArch, edge, previousTop);
+                previousArch = arch;
+                previousTop = edge;
+            }
+        }
+
+        void AddFace(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            int first = vertices.Count;
+            vertices.Add(transform.InverseTransformPoint(a));
+            vertices.Add(transform.InverseTransformPoint(b));
+            vertices.Add(transform.InverseTransformPoint(c));
+            vertices.Add(transform.InverseTransformPoint(d));
+            float u = Vector3.Distance(a, b) * 0.5f;
+            uv.Add(Vector2.zero);
+            uv.Add(new Vector2(u, 0f));
+            uv.Add(new Vector2(0f, Vector3.Distance(a, c) * 0.5f));
+            uv.Add(new Vector2(u, Vector3.Distance(b, d) * 0.5f));
+            triangles.Add(first);
+            triangles.Add(first + 1);
+            triangles.Add(first + 2);
+            triangles.Add(first + 2);
+            triangles.Add(first + 1);
+            triangles.Add(first + 3);
+        }
     }
 
     private void CreateTeleportFloor(Vector3 start, Vector3 end, Vector3 right, Collider[] modelColliders)
