@@ -487,7 +487,7 @@ public class VRRoadBuilder : MonoBehaviour
 
     private GameObject CreateSegmentModel(GameObject prefab, BuildableItem item, Transform parent, int lanesCount)
     {
-        if (lanesCount == 1 || !TryGetSegmentBounds(prefab, item, out Bounds bounds))
+        if (item.boreTunnel || lanesCount == 1 || !TryGetSegmentBounds(prefab, item, out Bounds bounds))
             return Instantiate(prefab, Vector3.zero, Quaternion.identity, parent);
 
         // Repeat the single-lane geometry symmetrically about the shared snap axis.
