@@ -65,7 +65,10 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
         if (texture != null)
         {
             Vector2 tileSize = layer != null ? layer.tileSize : new Vector2(2f, 2f);
-            Vector2 tileOffset = layer != null ? layer.tileOffset : Vector2.zero;
+            Vector3 terrainOrigin = GetComponent<Terrain>().GetPosition();
+            Vector2 tileOffset = grassTexture != null
+                ? new Vector2(terrainOrigin.x, terrainOrigin.z)
+                : layer != null ? layer.tileOffset : Vector2.zero;
             slopeMaterial.SetTexture("_BaseMap", texture);
             slopeMaterial.SetTextureScale("_BaseMap",
                 new Vector2(runtime.size.x / tileSize.x, runtime.size.z / tileSize.y));
