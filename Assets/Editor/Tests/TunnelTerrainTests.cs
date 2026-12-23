@@ -39,11 +39,19 @@ namespace Tests.Editor
                 Assert.That(current.IsHole(36, 16), Is.False);
                 Assert.That(data.IsHole(32, 9), Is.False);
 
+                MeshCollider cover = tunnel.GetComponentInChildren<MeshCollider>();
+                Assert.That(cover, Is.Not.Null);
+                Assert.That(cover.bounds.min.y, Is.GreaterThanOrEqualTo(start.y + 4f));
+                Assert.That(cover.bounds.min.z, Is.GreaterThan(9f));
+                Assert.That(cover.bounds.max.z, Is.LessThan(22f));
+
                 tunnel.SetActive(false);
+                Assert.That(cover.gameObject.activeInHierarchy, Is.False);
                 Assert.That(current.IsHole(32, 16), Is.False);
                 Assert.That(current.IsHole(32, 9), Is.False);
                 Assert.That(current.IsHole(32, 22), Is.False);
                 tunnel.SetActive(true);
+                Assert.That(cover.gameObject.activeInHierarchy, Is.True);
                 Assert.That(current.IsHole(32, 16), Is.True);
                 Assert.That(current.IsHole(32, 9), Is.True);
                 Assert.That(current.IsHole(32, 22), Is.True);
