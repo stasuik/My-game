@@ -129,15 +129,17 @@ public sealed class TunnelTerrainCut : MonoBehaviour
 
     private void Apply(bool[,] snapshot)
     {
-        if (surface != null && editableData != null && surface.terrainData == editableData)
-        {
-            // Preserve cells modified by other cuts inside this cut's bounding box.
-            bool[,] current = editableData.GetHoles(origin.x, origin.y, snapshot.GetLength(1), snapshot.GetLength(0));
-            for (int z = 0; z < current.GetLength(0); z++)
-                for (int x = 0; x < current.GetLength(1); x++)
-                    if (previous[z, x] != opened[z, x])
-                        current[z, x] = snapshot[z, x];
-            editableData.SetHoles(origin.x, origin.y, current);
-        }
+        // Script reload can retain Terrain references without the multidimensional arrays.
+        if (snapshot == null || previous == null || opened == null ||
+            surface == null || editableData == null || surface.terrainData != editableData)
+            return;
+
+        // Preserve cells modified by other cuts inside this cut's bounding box.
+        bool[,] current = editableData.GetHoles(origin.x, origin.y, snapshot.GetLength(1), snapshot.GetLength(0));
+        for (int z = 0; z < current.GetLength(0); z++)
+            for (int x = 0; x < current.GetLength(1); x++)
+                if (previous[z, x] != opened[z, x])
+                    current[z, x] = snapshot[z, x];
+        editableData.SetHoles(origin.x, origin.y, current);
     }
 }
