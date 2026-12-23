@@ -26,6 +26,12 @@ namespace Tests.Editor
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.forward, out Vector3 end), Is.True);
                 Assert.That(end.z, Is.EqualTo(24f).Within(0.5f));
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.right, out _), Is.False);
+                Assert.That(TunnelTerrainCut.TryGetPlacementEnd(terrain, start, Vector3.forward,
+                    out Vector3 automaticEnd), Is.True);
+                Assert.That(automaticEnd, Is.EqualTo(end));
+                Assert.That(TunnelTerrainCut.TryGetPlacementEnd(terrain, start, Vector3.right,
+                    out Vector3 segmentEnd), Is.True);
+                Assert.That(segmentEnd, Is.EqualTo(start + Vector3.right * 20f));
 
                 var cut = tunnel.AddComponent<TunnelTerrainCut>();
                 Assert.That(cut.TryOpen(terrain, start, end), Is.True);
@@ -42,8 +48,8 @@ namespace Tests.Editor
                 MeshCollider cover = tunnel.GetComponentInChildren<MeshCollider>();
                 Assert.That(cover, Is.Not.Null);
                 Assert.That(cover.bounds.min.y, Is.GreaterThanOrEqualTo(start.y + 4f));
-                Assert.That(cover.bounds.min.z, Is.GreaterThan(9f));
-                Assert.That(cover.bounds.max.z, Is.LessThan(22f));
+                Assert.That(cover.bounds.min.z, Is.EqualTo(12.04f).Within(0.01f));
+                Assert.That(cover.bounds.max.z, Is.EqualTo(19.96f).Within(0.01f));
 
                 tunnel.SetActive(false);
                 Assert.That(cover.gameObject.activeInHierarchy, Is.False);

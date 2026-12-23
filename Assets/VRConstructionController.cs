@@ -538,7 +538,7 @@ public class VRConstructionController : MonoBehaviour
         {
             if (!TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end) ||
                 roadBuilder.PlaceTerrainTunnel(item, terrain, start, end) == null)
-                RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Наведитесь на основание возвышенности с выходом с другой стороны");
+                RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Не удалось разместить тоннель. Наведитесь на землю и проверьте, свободно ли место.");
             else
             {
                 ClearSingleGhost();
@@ -620,7 +620,7 @@ public class VRConstructionController : MonoBehaviour
 
         start = hit.point + Vector3.up * item.heightOffset;
         Vector3 direction = Quaternion.Euler(0f, singleRotationOffset, 0f) * ray.direction;
-        return TunnelTerrainCut.TryFindExit(terrain, start, direction, out end);
+        return TunnelTerrainCut.TryGetPlacementEnd(terrain, start, direction, out end);
     }
 
     private void ClearSingleGhost()
