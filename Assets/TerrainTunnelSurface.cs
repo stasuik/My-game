@@ -6,6 +6,7 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
     [SerializeField] private Texture2D grassTexture;
 
     private TerrainLayer runtimeGrass;
+    private Material slopeMaterial;
     private TerrainData original;
     private TerrainData runtime;
     private TerrainData originalCollider;
@@ -46,6 +47,25 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
         return runtime;
     }
 
+    internal Material GetSlopeMaterial()
+    {
+        if (slopeMaterial != null) return slopeMaterial;
+        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) return null;
+
+        slopeMaterial = new Material(shader) { name = "Tunnel slope grass" };
+        slopeMaterial.SetFloat("_Smoothness", 0f);
+        TerrainLayer[] layers = runtime.terrainLayers;
+        if (layers.Length > 0 && layers[0] != null)
+        {
+            TerrainLayer layer = layers[0];
+            slopeMaterial.SetTexture("_BaseMap", layer.diffuseTexture);
+            slopeMaterial.SetTextureScale("_BaseMap",
+                new Vector2(runtime.size.x / layer.tileSize.x, runtime.size.z / layer.tileSize.y));
+        }
+        return slopeMaterial;
+    }
+
     private void OnDestroy()
     {
         if (runtime == null) return;
@@ -55,6 +75,11 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
             collider.terrainData = originalCollider;
         if (Application.isPlaying) Destroy(runtime);
         else DestroyImmediate(runtime);
+        if (slopeMaterial != null)
+        {
+            if (Application.isPlaying) Destroy(slopeMaterial);
+            else DestroyImmediate(slopeMaterial);
+        }
         if (runtimeGrass == null) return;
         if (Application.isPlaying) Destroy(runtimeGrass);
         else DestroyImmediate(runtimeGrass);

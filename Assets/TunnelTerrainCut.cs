@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public sealed class TunnelTerrainCut : MonoBehaviour
@@ -12,6 +13,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private Vector2Int origin;
     private bool[,] previous;
     private bool[,] opened;
+    private GameObject slopeCover;
+    private Mesh slopeMesh;
 
     public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end)
     {
@@ -118,12 +121,93 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         if (!terrain.TryGetComponent(out TerrainTunnelSurface editable))
             editable = terrain.gameObject.AddComponent<TerrainTunnelSurface>();
         editableData = editable.GetEditableData();
+        CreateSlopeCover(editable, start.y + Height);
         Apply(opened);
         return true;
     }
 
-    private void OnEnable() => Apply(opened);
-    private void OnDisable() => Apply(previous);
+    private void CreateSlopeCover(TerrainTunnelSurface editable, float roofHeight)
+    {
+        int resolution = editableData.holesResolution;
+        Vector3 size = editableData.size;
+        Vector3 terrainOrigin = surface.GetPosition();
+        var vertices = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var normals = new List<Vector3>();
+        var triangles = new List<int>();
+        Matrix4x4 toLocal = transform.worldToLocalMatrix;
+        Matrix4x4 toLocalNormal = transform.localToWorldMatrix.transpose;
+        for (int z = 0; z < opened.GetLength(0); z++)
+            for (int x = 0; x < opened.GetLength(1); x++)
+            {
+                if (!previous[z, x] || opened[z, x]) continue;
+                int gridX = origin.x + x;
+                int gridZ = origin.y + z;
+                float a = editableData.GetHeight(gridX, gridZ);
+                float b = editableData.GetHeight(gridX + 1, gridZ);
+                float c = editableData.GetHeight(gridX, gridZ + 1);
+                float d = editableData.GetHeight(gridX + 1, gridZ + 1);
+                if (terrainOrigin.y + Mathf.Min(a, b, c, d) < roofHeight) continue;
+
+                int first = vertices.Count;
+                AddVertex(gridX, gridZ, a);
+                AddVertex(gridX + 1, gridZ, b);
+                AddVertex(gridX, gridZ + 1, c);
+                AddVertex(gridX + 1, gridZ + 1, d);
+                triangles.Add(first);
+                triangles.Add(first + 2);
+                triangles.Add(first + 1);
+                triangles.Add(first + 1);
+                triangles.Add(first + 2);
+                triangles.Add(first + 3);
+            }
+
+        if (vertices.Count == 0) return;
+        slopeMesh = new Mesh { name = "Tunnel slope" };
+        if (vertices.Count > ushort.MaxValue)
+            slopeMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+
+        // A child follows the tunnel's visibility and lifetime during undo and redo.
+        slopeCover = new GameObject("Terrain over tunnel");
+        slopeCover.layer = surface.gameObject.layer;
+        slopeCover.transform.SetParent(transform, false);
+
+        slopeMesh.SetVertices(vertices);
+        slopeMesh.SetUVs(0, uvs);
+        slopeMesh.SetNormals(normals);
+        slopeMesh.SetTriangles(triangles, 0);
+        slopeCover.AddComponent<MeshFilter>().sharedMesh = slopeMesh;
+        slopeCover.AddComponent<MeshRenderer>().sharedMaterial = editable.GetSlopeMaterial();
+        slopeCover.AddComponent<MeshCollider>().sharedMesh = slopeMesh;
+
+        void AddVertex(int gridX, int gridZ, float height)
+        {
+            var uv = new Vector2((float)gridX / resolution, (float)gridZ / resolution);
+            Vector3 position = terrainOrigin + new Vector3(uv.x * size.x, height, uv.y * size.z);
+            vertices.Add(toLocal.MultiplyPoint3x4(position));
+            normals.Add(toLocalNormal.MultiplyVector(editableData.GetInterpolatedNormal(uv.x, uv.y)).normalized);
+            uvs.Add(uv);
+        }
+    }
+
+    private void OnEnable()
+    {
+        Apply(opened);
+        if (slopeCover != null) slopeCover.SetActive(true);
+    }
+
+    private void OnDisable()
+    {
+        if (slopeCover != null) slopeCover.SetActive(false);
+        Apply(previous);
+    }
+
+    private void OnDestroy()
+    {
+        if (slopeMesh == null) return;
+        if (Application.isPlaying) Destroy(slopeMesh);
+        else DestroyImmediate(slopeMesh);
+    }
 
     private void Apply(bool[,] snapshot)
     {
