@@ -3390,6 +3390,7 @@ GameObject:
   - component: {fileID: 810594353}
   - component: {fileID: 810594352}
   - component: {fileID: 810594351}
+  - component: {fileID: 810594355}
   - component: {fileID: 810594354}
   m_Layer: 0
   m_Name: Terrain
@@ -3398,6 +3399,19 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 2147483647
   m_IsActive: 1
+--- !u!114 &810594355
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 810594350}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2037cbb8d30145c5b11de7bea0c24308, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  grassTexture: {fileID: 2800000, guid: a3ac44ff96b32ad4baa51e6aa992f548, type: 3}
 --- !u!154 &810594351
 TerrainCollider:
   m_ObjectHideFlags: 0

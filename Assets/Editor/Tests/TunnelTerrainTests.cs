@@ -35,7 +35,8 @@ namespace Tests.Editor
                 Assert.That(current.IsHole(32, 9), Is.True);
                 Assert.That(current.IsHole(32, 22), Is.True);
                 Assert.That(current.IsHole(32, 16), Is.True);
-                Assert.That(current.IsHole(20, 9), Is.False);
+                Assert.That(current.IsHole(27, 16), Is.False);
+                Assert.That(current.IsHole(36, 16), Is.False);
                 Assert.That(data.IsHole(32, 9), Is.False);
 
                 tunnel.SetActive(false);

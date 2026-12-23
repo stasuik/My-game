@@ -90,8 +90,6 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         previous = data.GetHoles(x0, z0, x1 - x0 + 1, z1 - z0 + 1);
         opened = (bool[,])previous.Clone();
 
-        float alongMargin = (Mathf.Abs(direction.x) * cellX + Mathf.Abs(direction.z) * cellZ) * 0.5f;
-        float sideMargin = (Mathf.Abs(right.x) * cellX + Mathf.Abs(right.z) * cellZ) * 0.5f;
         bool changed = false;
         for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++)
@@ -99,8 +97,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 Vector3 center = terrainOrigin + new Vector3((x + 0.5f) * cellX, 0f, (z + 0.5f) * cellZ);
                 Vector3 delta = center - start;
                 float along = Vector3.Dot(delta, direction);
-                if (along < -alongMargin || along > length + alongMargin ||
-                    Mathf.Abs(Vector3.Dot(delta, right)) > halfWidth + sideMargin) continue;
+                if (along < 0f || along > length ||
+                    Mathf.Abs(Vector3.Dot(delta, right)) > halfWidth) continue;
 
                 float a = terrainOrigin.y + data.GetHeight(x, z);
                 float b = terrainOrigin.y + data.GetHeight(x + 1, z);
