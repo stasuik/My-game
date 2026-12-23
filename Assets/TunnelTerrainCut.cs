@@ -106,8 +106,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 float b = terrainOrigin.y + data.GetHeight(x + 1, z);
                 float c = terrainOrigin.y + data.GetHeight(x, z + 1);
                 float d = terrainOrigin.y + data.GetHeight(x + 1, z + 1);
-                if (Mathf.Max(a, b, c, d) < start.y - ExitTolerance ||
-                    Mathf.Min(a, b, c, d) > start.y + Height) continue;
+                // Terrain holes remove entire heightfield cells, including terrain above the tunnel roof.
+                if (Mathf.Max(a, b, c, d) < start.y - ExitTolerance) continue;
 
                 // Existing openings are left under their original owner's control.
                 if (!previous[z - z0, x - x0]) return false;

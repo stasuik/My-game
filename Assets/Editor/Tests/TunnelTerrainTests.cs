@@ -6,7 +6,7 @@ namespace Tests.Editor
     public class TunnelTerrainTests
     {
         [Test]
-        public void TunnelStopsAtFirstExitAndReopensPortalsAfterUndo()
+        public void TunnelStopsAtFirstExitAndRestoresFullCutAfterToggle()
         {
             var data = new TerrainData { heightmapResolution = 65, size = new Vector3(64f, 20f, 64f) };
             var heights = new float[65, 65];
@@ -34,14 +34,16 @@ namespace Tests.Editor
                 Assert.That(terrainObject.GetComponent<TerrainCollider>().terrainData, Is.SameAs(current));
                 Assert.That(current.IsHole(32, 9), Is.True);
                 Assert.That(current.IsHole(32, 22), Is.True);
-                Assert.That(current.IsHole(32, 16), Is.False);
+                Assert.That(current.IsHole(32, 16), Is.True);
                 Assert.That(current.IsHole(20, 9), Is.False);
                 Assert.That(data.IsHole(32, 9), Is.False);
 
                 tunnel.SetActive(false);
+                Assert.That(current.IsHole(32, 16), Is.False);
                 Assert.That(current.IsHole(32, 9), Is.False);
                 Assert.That(current.IsHole(32, 22), Is.False);
                 tunnel.SetActive(true);
+                Assert.That(current.IsHole(32, 16), Is.True);
                 Assert.That(current.IsHole(32, 9), Is.True);
                 Assert.That(current.IsHole(32, 22), Is.True);
             }
