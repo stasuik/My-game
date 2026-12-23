@@ -62,6 +62,10 @@ namespace Tests.Editor
                 Assert.That(entranceRoof.point.y, Is.EqualTo(start.y + 4f).Within(0.01f));
                 Assert.That(transitionCollider.Raycast(
                     new Ray(new Vector3(32.25f, 8f, 23f), Vector3.down), out _, 8f), Is.True);
+                Assert.That(transitionCollider.Raycast(
+                    new Ray(new Vector3(35.85f, 3.5f, 7f), Vector3.forward), out _, 2f), Is.True);
+                Assert.That(transitionCollider.Raycast(
+                    new Ray(new Vector3(32.25f, 2f, 7f), Vector3.forward), out _, 2f), Is.False);
 
                 tunnel.SetActive(false);
                 Assert.That(transition.gameObject.activeInHierarchy, Is.False);

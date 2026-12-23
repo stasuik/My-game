@@ -291,22 +291,30 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             if (!TryHeight(surface, portal, out float entranceHeight) || entranceHeight >= roofHeight)
                 return;
 
-            const int strips = 8;
+            // The FBX portal is a semicircle with sixteen segments.
+            const int archSegments = 16;
             float maxDepth = Mathf.Min(length * 0.5f, Width);
             float step = Mathf.Clamp(Mathf.Min(size.x, size.z) / resolution * 0.5f, 0.05f, 0.25f);
             Vector3 across = Vector3.Cross(Vector3.up, inward);
             Vector3 previousRim = default;
             Vector3 previousJoin = default;
+            Vector3 previousArch = default;
             bool previousFound = false;
-            for (int i = 0; i <= strips; i++)
+            for (int i = 0; i <= archSegments; i++)
             {
-                Vector3 rim = portal + across * (Width * i / strips - halfWidth);
+                float angle = Mathf.PI * i / archSegments;
+                Vector3 rim = portal - across * (Mathf.Cos(angle) * halfWidth);
+                Vector3 arch = rim + Vector3.up * (Mathf.Sin(angle) * Height);
                 rim.y = roofHeight;
                 bool found = TryFindRoofJoin(rim, inward, maxDepth, step, out Vector3 join);
                 if (found && previousFound)
                     AddQuad(rim, previousRim, join, previousJoin);
+
+                // Face the entrance and fill the space between the curved shell and the flat cover.
+                if (i > 0) AddQuad(arch, previousArch, rim, previousRim);
                 previousRim = rim;
                 previousJoin = join;
+                previousArch = arch;
                 previousFound = found;
             }
         }
