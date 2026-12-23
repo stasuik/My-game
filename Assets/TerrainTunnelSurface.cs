@@ -60,6 +60,7 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
 
         slopeMaterial = new Material(shader) { name = "Tunnel slope grass" };
         slopeMaterial.SetFloat("_Smoothness", 0f);
+        slopeMaterial.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
         TerrainLayer layer = FindTexturedLayer(runtime);
         Texture2D texture = layer != null ? layer.diffuseTexture : grassTexture;
         if (texture != null)

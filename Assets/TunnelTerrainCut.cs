@@ -24,6 +24,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private Mesh portalMesh;
     private Mesh exteriorMesh;
     private Mesh teleportFloorMesh;
+    private readonly Dictionary<Material, Material> tunnelMaterials = new Dictionary<Material, Material>();
 
     public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end,
         bool continuation = false)
@@ -170,12 +171,58 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         return true;
     }
 
-    internal void CreateTunnelSurfaces(Vector3 start, Vector3 end, Material exteriorMaterial)
+    internal void CreateTunnelSurfaces(Vector3 start, Vector3 end, Material exteriorMaterial,
+        MeshRenderer[] modelRenderers, Collider[] modelColliders)
     {
         Vector3 forward = (end - start).normalized;
         Vector3 right = Vector3.Cross(Vector3.up, forward);
+        ApplyOpaqueInteriorMaterials(modelRenderers, exteriorMaterial);
         CreateExterior(start, end, right, exteriorMaterial);
-        CreateTeleportFloor(start, end, right);
+        CreateTeleportFloor(start, end, right, modelColliders);
+    }
+
+    private void ApplyOpaqueInteriorMaterials(MeshRenderer[] renderers, Material exteriorMaterial)
+    {
+        if (exteriorMaterial == null) return;
+
+        foreach (MeshRenderer renderer in renderers)
+        {
+            Material[] materials = renderer.sharedMaterials;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                Material source = materials[i];
+                if (source == null) continue;
+                if (!tunnelMaterials.TryGetValue(source, out Material opaque))
+                {
+                    bool compatible = source.shader == exteriorMaterial.shader;
+                    opaque = new Material(compatible ? source : exteriorMaterial);
+                    opaque.name = source.name + " (opaque tunnel)";
+                    if (!compatible && source.mainTexture != null)
+                    {
+                        opaque.mainTexture = source.mainTexture;
+                        opaque.mainTextureScale = source.mainTextureScale;
+                        opaque.mainTextureOffset = source.mainTextureOffset;
+                    }
+
+                    opaque.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+                    opaque.SetFloat("_Surface", 0f);
+                    opaque.SetFloat("_AlphaClip", 0f);
+                    opaque.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                    opaque.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.Zero);
+                    opaque.SetFloat("_ZWrite", 1f);
+                    opaque.DisableKeyword("_ALPHATEST_ON");
+                    opaque.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    opaque.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                    opaque.DisableKeyword("_ALPHAMODULATE_ON");
+                    opaque.SetOverrideTag("RenderType", "Opaque");
+                    opaque.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry;
+                    tunnelMaterials.Add(source, opaque);
+                }
+
+                materials[i] = opaque;
+            }
+            renderer.sharedMaterials = materials;
+        }
     }
 
     private void CreateExterior(Vector3 start, Vector3 end, Vector3 right, Material material)
@@ -220,8 +267,14 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         exterior.AddComponent<MeshRenderer>().sharedMaterial = material;
     }
 
-    private void CreateTeleportFloor(Vector3 start, Vector3 end, Vector3 right)
+    private void CreateTeleportFloor(Vector3 start, Vector3 end, Vector3 right, Collider[] modelColliders)
     {
+        var floor = new GameObject("Tunnel teleport floor");
+        floor.SetActive(false);
+        floor.layer = surface.gameObject.layer;
+        floor.transform.SetParent(transform, false);
+        // The FBX tunnel is rotated to align its model axes. XRI tests hit normals against this object's up axis.
+        floor.transform.rotation = Quaternion.identity;
         // Put the landing surface just above the model floor so the XR ray selects it first.
         Vector3 lift = Vector3.up * 0.1f;
         Vector3 side = right * (Width * 0.5f - 0.35f);
@@ -230,23 +283,28 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             name = "Tunnel teleport floor",
             vertices = new[]
             {
-                transform.InverseTransformPoint(start + lift - side),
-                transform.InverseTransformPoint(end + lift - side),
-                transform.InverseTransformPoint(start + lift + side),
-                transform.InverseTransformPoint(end + lift + side)
+                floor.transform.InverseTransformPoint(start + lift - side),
+                floor.transform.InverseTransformPoint(end + lift - side),
+                floor.transform.InverseTransformPoint(start + lift + side),
+                floor.transform.InverseTransformPoint(end + lift + side)
             },
             triangles = new[] { 0, 1, 2, 2, 1, 3 }
         };
 
-        var floor = new GameObject("Tunnel teleport floor");
-        floor.SetActive(false);
-        floor.layer = surface.gameObject.layer;
-        floor.transform.SetParent(transform, false);
         var collider = floor.AddComponent<MeshCollider>();
         collider.sharedMesh = teleportFloorMesh;
         var area = floor.AddComponent<TeleportationArea>();
         area.colliders.Add(collider);
+        area.colliders.AddRange(modelColliders);
         area.interactionLayers = 1 << 31;
+        if (surface.TryGetComponent(out TeleportationArea terrainArea))
+        {
+            area.interactionManager = terrainArea.interactionManager;
+            area.interactionLayers = terrainArea.interactionLayers;
+            area.teleportationProvider = terrainArea.teleportationProvider;
+            area.teleportTrigger = terrainArea.teleportTrigger;
+        }
+        area.matchOrientation = MatchOrientation.WorldSpaceUp;
         area.matchDirectionalInput = false;
         area.filterSelectionByHitNormal = true;
         area.upNormalToleranceDegrees = 30f;
@@ -529,6 +587,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             Destroy(portalMesh);
             Destroy(exteriorMesh);
             Destroy(teleportFloorMesh);
+            foreach (Material material in tunnelMaterials.Values) Destroy(material);
         }
         else
         {
@@ -536,6 +595,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             DestroyImmediate(portalMesh);
             DestroyImmediate(exteriorMesh);
             DestroyImmediate(teleportFloorMesh);
+            foreach (Material material in tunnelMaterials.Values) DestroyImmediate(material);
         }
     }
 
