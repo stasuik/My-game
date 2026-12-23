@@ -15,8 +15,12 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
     {
         if (grassTexture == null || GetComponent<Terrain>().terrainData == null) return;
 
-        TerrainData data = GetEditableData();
-        if (data.terrainLayers.Length != 0) return;
+        GetEditableData();
+    }
+
+    private void ApplyGrassLayer(TerrainData data)
+    {
+        if (grassTexture == null || FindTexturedLayer(data) != null) return;
 
         runtimeGrass = new TerrainLayer
         {
@@ -42,6 +46,7 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
         original = terrain.terrainData;
         originalCollider = collider.terrainData;
         runtime = Instantiate(original);
+        ApplyGrassLayer(runtime);
         terrain.terrainData = runtime;
         collider.terrainData = runtime;
         return runtime;
@@ -55,15 +60,27 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
 
         slopeMaterial = new Material(shader) { name = "Tunnel slope grass" };
         slopeMaterial.SetFloat("_Smoothness", 0f);
-        TerrainLayer[] layers = runtime.terrainLayers;
-        if (layers.Length > 0 && layers[0] != null)
+        TerrainLayer layer = FindTexturedLayer(runtime);
+        Texture2D texture = layer != null ? layer.diffuseTexture : grassTexture;
+        if (texture != null)
         {
-            TerrainLayer layer = layers[0];
-            slopeMaterial.SetTexture("_BaseMap", layer.diffuseTexture);
+            Vector2 tileSize = layer != null ? layer.tileSize : new Vector2(runtime.size.x, runtime.size.z) / 1000f;
+            Vector2 tileOffset = layer != null ? layer.tileOffset : Vector2.zero;
+            slopeMaterial.SetTexture("_BaseMap", texture);
             slopeMaterial.SetTextureScale("_BaseMap",
-                new Vector2(runtime.size.x / layer.tileSize.x, runtime.size.z / layer.tileSize.y));
+                new Vector2(runtime.size.x / tileSize.x, runtime.size.z / tileSize.y));
+            slopeMaterial.SetTextureOffset("_BaseMap", new Vector2(tileOffset.x / tileSize.x, tileOffset.y / tileSize.y));
         }
         return slopeMaterial;
+    }
+
+    private static TerrainLayer FindTexturedLayer(TerrainData data)
+    {
+        foreach (TerrainLayer layer in data.terrainLayers)
+            if (layer != null && layer.diffuseTexture != null)
+                return layer;
+
+        return null;
     }
 
     private void OnDestroy()
