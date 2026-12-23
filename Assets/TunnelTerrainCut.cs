@@ -267,6 +267,9 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 AddBoundary(gridX, gridZ + 1, gridX, gridZ + 1, gridX + 1, gridZ + 1);
             }
 
+        AddPortalRoof(start, forward);
+        AddPortalRoof(start + forward * length, -forward);
+
         if (triangles.Count == 0) return;
         portalMesh = new Mesh { name = "Tunnel terrain transition" };
         if (vertices.Count > ushort.MaxValue)
@@ -281,6 +284,56 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         portalTransition.AddComponent<MeshFilter>().sharedMesh = portalMesh;
         portalTransition.AddComponent<MeshRenderer>().sharedMaterial = editable.GetSlopeMaterial();
         portalTransition.AddComponent<MeshCollider>().sharedMesh = portalMesh;
+
+        void AddPortalRoof(Vector3 portal, Vector3 inward)
+        {
+            float roofHeight = portal.y + Height;
+            if (!TryHeight(surface, portal, out float entranceHeight) || entranceHeight >= roofHeight)
+                return;
+
+            const int strips = 8;
+            float maxDepth = Mathf.Min(length * 0.5f, Width);
+            float step = Mathf.Clamp(Mathf.Min(size.x, size.z) / resolution * 0.5f, 0.05f, 0.25f);
+            Vector3 across = Vector3.Cross(Vector3.up, inward);
+            Vector3 previousRim = default;
+            Vector3 previousJoin = default;
+            bool previousFound = false;
+            for (int i = 0; i <= strips; i++)
+            {
+                Vector3 rim = portal + across * (Width * i / strips - halfWidth);
+                rim.y = roofHeight;
+                bool found = TryFindRoofJoin(rim, inward, maxDepth, step, out Vector3 join);
+                if (found && previousFound)
+                    AddQuad(rim, previousRim, join, previousJoin);
+                previousRim = rim;
+                previousJoin = join;
+                previousFound = found;
+            }
+        }
+
+        bool TryFindRoofJoin(Vector3 rim, Vector3 inward, float maxDepth, float step, out Vector3 join)
+        {
+            join = rim;
+            if (!TryHeight(surface, rim, out float height) || height >= rim.y) return false;
+
+            float previousDistance = 0f;
+            for (float distance = step; distance <= maxDepth; distance += step)
+            {
+                Vector3 point = rim + inward * distance;
+                if (!TryHeight(surface, point, out float nextHeight)) return false;
+                if (nextHeight >= rim.y)
+                {
+                    float crossing = Mathf.Lerp(previousDistance, distance,
+                        (rim.y - height) / (nextHeight - height));
+                    // A small overlap hides differences between height samples and the clipped mesh.
+                    join = rim + inward * Mathf.Min(crossing + step, maxDepth);
+                    return true;
+                }
+                height = nextHeight;
+                previousDistance = distance;
+            }
+            return false;
+        }
 
         void AddBoundary(int neighborX, int neighborZ, int ax, int az, int bx, int bz)
         {
@@ -302,13 +355,16 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             if (aDistance < 0f) a = Vector3.Lerp(a, b, -aDistance / (bDistance - aDistance));
             if (bDistance < 0f) b = Vector3.Lerp(b, a, -bDistance / (aDistance - bDistance));
 
-            Vector3 innerA = ShellEdge(a, side);
-            Vector3 innerB = ShellEdge(b, side);
+            AddQuad(a, b, ShellEdge(a, side), ShellEdge(b, side));
+        }
+
+        void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
             int first = vertices.Count;
             Append(a);
             Append(b);
-            Append(innerA);
-            Append(innerB);
+            Append(c);
+            Append(d);
             triangles.Add(first);
             triangles.Add(first + 1);
             triangles.Add(first + 2);

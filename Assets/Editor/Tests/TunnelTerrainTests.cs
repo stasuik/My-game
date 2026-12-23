@@ -55,7 +55,13 @@ namespace Tests.Editor
                 Assert.That(transition, Is.Not.Null);
                 var transitionCollider = transition.GetComponent<MeshCollider>();
                 Assert.That(transitionCollider.bounds.min.x, Is.EqualTo(28f).Within(0.01f));
-                Assert.That(transitionCollider.bounds.max.x, Is.EqualTo(28.25f).Within(0.01f));
+                Assert.That(transitionCollider.bounds.max.x, Is.EqualTo(36.25f).Within(0.01f));
+                Assert.That(transitionCollider.Raycast(
+                    new Ray(new Vector3(32.25f, 8f, 9f), Vector3.down), out RaycastHit entranceRoof, 8f),
+                    Is.True);
+                Assert.That(entranceRoof.point.y, Is.EqualTo(start.y + 4f).Within(0.01f));
+                Assert.That(transitionCollider.Raycast(
+                    new Ray(new Vector3(32.25f, 8f, 23f), Vector3.down), out _, 8f), Is.True);
 
                 tunnel.SetActive(false);
                 Assert.That(transition.gameObject.activeInHierarchy, Is.False);
