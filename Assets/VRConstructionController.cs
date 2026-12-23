@@ -536,8 +536,8 @@ public class VRConstructionController : MonoBehaviour
     {
         if (item.boreTunnel)
         {
-            if (!TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end) ||
-                roadBuilder.PlaceTerrainTunnel(item, terrain, start, end) == null)
+            if (!TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end, out SnapPoint target) ||
+                roadBuilder.PlaceTerrainTunnel(item, terrain, start, end, startTarget: target) == null)
                 RoadBuilder.Core.UI.VRToastSystem.Instance.Show("Не удалось разместить тоннель. Наведитесь на землю и проверьте, свободно ли место.");
             else
             {
@@ -568,10 +568,16 @@ public class VRConstructionController : MonoBehaviour
     {
         if (item.boreTunnel)
         {
-            if (TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end))
+            if (TryGetTunnelPath(item, out Terrain terrain, out Vector3 start, out Vector3 end, out SnapPoint target))
+            {
                 singleGhost = roadBuilder.PlaceTerrainTunnel(item, terrain, start, end, singleGhost, true);
+                roadBuilder.ShowSnapIndicator(target);
+            }
             else
+            {
                 ClearSingleGhost();
+                roadBuilder.ShowSnapIndicator(null);
+            }
             return;
         }
 
@@ -609,13 +615,25 @@ public class VRConstructionController : MonoBehaviour
         return heading * tilt * Quaternion.Euler(0, singleRotationOffset, 0);
     }
 
-    private bool TryGetTunnelPath(BuildableItem item, out Terrain terrain, out Vector3 start, out Vector3 end)
+    private bool TryGetTunnelPath(BuildableItem item, out Terrain terrain, out Vector3 start, out Vector3 end,
+        out SnapPoint target)
     {
         terrain = null;
         start = end = Vector3.zero;
         var ray = new Ray(handTransform.position, handTransform.forward);
-        if (!Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance, roadBuilder.terrainLayer) ||
-            !(hit.collider is TerrainCollider) || !hit.collider.TryGetComponent(out terrain))
+        bool hitGround = Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance, roadBuilder.terrainLayer);
+        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, hit.point),
+            isEligible: point => point.GetComponentInParent<TunnelTerrainCut>() != null);
+        if (target != null && target.GetComponentInParent<TunnelTerrainCut>() is TunnelTerrainCut tunnel &&
+            tunnel.Surface != null)
+        {
+            terrain = tunnel.Surface;
+            start = target.Position;
+            return TunnelTerrainCut.TryGetPlacementEnd(terrain, start, target.Forward, out end, continuation: true);
+        }
+
+        target = null;
+        if (!hitGround || !(hit.collider is TerrainCollider) || !hit.collider.TryGetComponent(out terrain))
             return false;
 
         start = hit.point + Vector3.up * item.heightOffset;

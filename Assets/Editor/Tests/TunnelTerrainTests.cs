@@ -6,6 +6,49 @@ namespace Tests.Editor
     public class TunnelTerrainTests
     {
         [Test]
+        public void TunnelExtensionLeavesTheSharedCutIntactWhenUndone()
+        {
+            var data = new TerrainData { heightmapResolution = 65, size = new Vector3(64f, 20f, 64f) };
+            GameObject terrainObject = Terrain.CreateTerrainGameObject(data);
+            var first = new GameObject("First tunnel");
+            var extension = new GameObject("Tunnel extension");
+            try
+            {
+                var terrain = terrainObject.GetComponent<Terrain>();
+                var start = new Vector3(32f, 0.04f, 8f);
+                var join = new Vector3(32f, 0.04f, 16.5f);
+                var end = new Vector3(32f, 0.04f, 24f);
+                var firstSegment = first.AddComponent<RoadSegment>();
+                var nextSegment = extension.AddComponent<RoadSegment>();
+                firstSegment.Initialize(start, join, 2);
+                nextSegment.Initialize(join, end, 2);
+
+                var initialCut = first.AddComponent<TunnelTerrainCut>();
+                Assert.That(initialCut.TryOpen(terrain, start, join), Is.True);
+                Assert.That(nextSegment.StartPoint.Connect(firstSegment.EndPoint), Is.True);
+                Assert.That(extension.AddComponent<TunnelTerrainCut>().TryOpen(terrain, join, end, initialCut), Is.True);
+                var command = new RoadBuilder.Core.History.SpawnObjectCommand(extension);
+                Assert.That(terrain.terrainData.IsHole(32, 16), Is.True);
+                Assert.That(terrain.terrainData.IsHole(32, 17), Is.True);
+
+                Assert.That(command.Undo(), Is.True);
+                Assert.That(firstSegment.EndPoint.Available, Is.True);
+                Assert.That(terrain.terrainData.IsHole(32, 16), Is.True);
+                Assert.That(terrain.terrainData.IsHole(32, 17), Is.False);
+                Assert.That(command.Execute(), Is.True);
+                Assert.That(firstSegment.EndPoint.ConnectedTo, Is.SameAs(nextSegment.StartPoint));
+                Assert.That(terrain.terrainData.IsHole(32, 17), Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(extension);
+                Object.DestroyImmediate(first);
+                Object.DestroyImmediate(terrainObject);
+                Object.DestroyImmediate(data);
+            }
+        }
+
+        [Test]
         public void TunnelStopsAtFirstExitAndRestoresFullCutAfterToggle()
         {
             var data = new TerrainData { heightmapResolution = 65, size = new Vector3(64f, 20f, 64f) };
