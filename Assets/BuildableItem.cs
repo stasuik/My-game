@@ -28,6 +28,7 @@ public class BuildableItem : ScriptableObject
     public bool carriagewayCurbs;
     public bool useIntersection;
     public bool boreTunnel;
+    public Material tunnelExteriorMaterial;
 
     [Header("Режим постройки")]
     public bool isSplineType = false;       // true: протягивание (дорога, мост), false: ставится в одну точку

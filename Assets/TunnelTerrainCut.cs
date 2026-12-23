@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 
 public sealed class TunnelTerrainCut : MonoBehaviour
 {
@@ -8,6 +9,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private const float ExitTolerance = 0.15f;
     private const float MaxLength = 200f;
     private const float InitialSegmentLength = 20f;
+    private const int ArchSegments = 16;
+    private const float PortalOverlap = 0.06f;
 
     private Terrain surface;
     internal Terrain Surface => surface;
@@ -19,6 +22,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private Mesh slopeMesh;
     private GameObject portalTransition;
     private Mesh portalMesh;
+    private Mesh exteriorMesh;
+    private Mesh teleportFloorMesh;
 
     public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end,
         bool continuation = false)
@@ -165,6 +170,89 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         return true;
     }
 
+    internal void CreateTunnelSurfaces(Vector3 start, Vector3 end, Material exteriorMaterial)
+    {
+        Vector3 forward = (end - start).normalized;
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        CreateExterior(start, end, right, exteriorMaterial);
+        CreateTeleportFloor(start, end, right);
+    }
+
+    private void CreateExterior(Vector3 start, Vector3 end, Vector3 right, Material material)
+    {
+        if (material == null) return;
+
+        int vertexCount = (ArchSegments + 1) * 2;
+        var vertices = new Vector3[vertexCount];
+        var uv = new Vector2[vertexCount];
+        var indices = new int[ArchSegments * 6];
+        float length = Vector3.Distance(start, end);
+        for (int i = 0; i <= ArchSegments; i++)
+        {
+            float t = (float)i / ArchSegments;
+            float angle = t * Mathf.PI;
+            Vector3 offset = -right * (Mathf.Cos(angle) * (Width * 0.5f + PortalOverlap)) +
+                Vector3.up * (Mathf.Sin(angle) * (Height + PortalOverlap));
+            int first = i * 2;
+            vertices[first] = transform.InverseTransformPoint(start + offset);
+            vertices[first + 1] = transform.InverseTransformPoint(end + offset);
+            float across = t * Mathf.PI * Height;
+            uv[first] = new Vector2(across, 0f) * 0.5f;
+            uv[first + 1] = new Vector2(across, length) * 0.5f;
+
+            if (i == ArchSegments) continue;
+            int index = i * 6;
+            indices[index] = first;
+            indices[index + 1] = first + 1;
+            indices[index + 2] = first + 2;
+            indices[index + 3] = first + 2;
+            indices[index + 4] = first + 1;
+            indices[index + 5] = first + 3;
+        }
+
+        exteriorMesh = new Mesh { name = "Opaque tunnel shell", vertices = vertices, uv = uv, triangles = indices };
+        exteriorMesh.RecalculateNormals();
+        exteriorMesh.RecalculateTangents();
+        var exterior = new GameObject("Tunnel exterior");
+        exterior.layer = gameObject.layer;
+        exterior.transform.SetParent(transform, false);
+        exterior.AddComponent<MeshFilter>().sharedMesh = exteriorMesh;
+        exterior.AddComponent<MeshRenderer>().sharedMaterial = material;
+    }
+
+    private void CreateTeleportFloor(Vector3 start, Vector3 end, Vector3 right)
+    {
+        // Put the landing surface just above the model floor so the XR ray selects it first.
+        Vector3 lift = Vector3.up * 0.1f;
+        Vector3 side = right * (Width * 0.5f - 0.35f);
+        teleportFloorMesh = new Mesh
+        {
+            name = "Tunnel teleport floor",
+            vertices = new[]
+            {
+                transform.InverseTransformPoint(start + lift - side),
+                transform.InverseTransformPoint(end + lift - side),
+                transform.InverseTransformPoint(start + lift + side),
+                transform.InverseTransformPoint(end + lift + side)
+            },
+            triangles = new[] { 0, 1, 2, 2, 1, 3 }
+        };
+
+        var floor = new GameObject("Tunnel teleport floor");
+        floor.SetActive(false);
+        floor.layer = surface.gameObject.layer;
+        floor.transform.SetParent(transform, false);
+        var collider = floor.AddComponent<MeshCollider>();
+        collider.sharedMesh = teleportFloorMesh;
+        var area = floor.AddComponent<TeleportationArea>();
+        area.colliders.Add(collider);
+        area.interactionLayers = 1 << 31;
+        area.matchDirectionalInput = false;
+        area.filterSelectionByHitNormal = true;
+        area.upNormalToleranceDegrees = 30f;
+        floor.SetActive(true);
+    }
+
     private bool OwnsHole(int x, int z)
     {
         x -= origin.x;
@@ -308,20 +396,19 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             if (!TryHeight(surface, portal, out float entranceHeight) || entranceHeight >= roofHeight)
                 return;
 
-            // The FBX portal is a semicircle with sixteen segments.
-            const int archSegments = 16;
-            float maxDepth = Mathf.Min(length * 0.5f, Width);
+            // Match the sixteen-segment semicircle and overlap the opaque shell edge above it.
+            float maxDepth = Mathf.Min(length * 0.5f, InitialSegmentLength);
             float step = Mathf.Clamp(Mathf.Min(size.x, size.z) / resolution * 0.5f, 0.05f, 0.25f);
             Vector3 across = Vector3.Cross(Vector3.up, inward);
             Vector3 previousRim = default;
             Vector3 previousJoin = default;
             Vector3 previousArch = default;
             bool previousFound = false;
-            for (int i = 0; i <= archSegments; i++)
+            for (int i = 0; i <= ArchSegments; i++)
             {
-                float angle = Mathf.PI * i / archSegments;
+                float angle = Mathf.PI * i / ArchSegments;
                 Vector3 rim = portal - across * (Mathf.Cos(angle) * halfWidth);
-                Vector3 arch = rim + Vector3.up * (Mathf.Sin(angle) * Height);
+                Vector3 arch = rim + Vector3.up * (Mathf.Sin(angle) * (Height - PortalOverlap));
                 rim.y = roofHeight;
                 bool found = TryFindRoofJoin(rim, inward, maxDepth, step, out Vector3 join);
                 if (found && previousFound)
@@ -440,11 +527,15 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         {
             Destroy(slopeMesh);
             Destroy(portalMesh);
+            Destroy(exteriorMesh);
+            Destroy(teleportFloorMesh);
         }
         else
         {
             DestroyImmediate(slopeMesh);
             DestroyImmediate(portalMesh);
+            DestroyImmediate(exteriorMesh);
+            DestroyImmediate(teleportFloorMesh);
         }
     }
 
