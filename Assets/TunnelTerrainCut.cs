@@ -7,6 +7,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     internal const float Height = 4f;
     private const float ExitTolerance = 0.15f;
     private const float MaxLength = 200f;
+    private const float InitialSegmentLength = 20f;
 
     private Terrain surface;
     private TerrainData editableData;
@@ -53,6 +54,32 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             if (!crossedHill && (middle < start.y - 0.5f ||
                 (enteredHill && highest <= start.y + ExitTolerance))) return false;
         }
+        return false;
+    }
+
+    public static bool TryGetPlacementEnd(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end)
+    {
+        if (TryFindExit(terrain, start, direction, out end)) return true;
+
+        // Start a tunnel segment even when the automatic search cannot reach the other side.
+        direction = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
+        if (terrain == null || terrain.terrainData == null || direction == Vector3.zero) return false;
+
+        Vector3 right = Vector3.Cross(Vector3.up, direction) * (Width * 0.5f);
+        if (!TryHeight(terrain, start - right, out _) || !TryHeight(terrain, start + right, out _))
+            return false;
+
+        // Terrain bounds are rectangular, so testing both edges is sufficient for a straight segment.
+        for (float distance = InitialSegmentLength; distance >= 0.5f; distance -= 0.5f)
+        {
+            Vector3 candidate = start + direction * distance;
+            if (!TryHeight(terrain, candidate - right, out _) || !TryHeight(terrain, candidate + right, out _))
+                continue;
+
+            end = candidate;
+            return true;
+        }
+
         return false;
     }
 

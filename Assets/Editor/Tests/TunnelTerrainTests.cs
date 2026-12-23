@@ -26,6 +26,12 @@ namespace Tests.Editor
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.forward, out Vector3 end), Is.True);
                 Assert.That(end.z, Is.EqualTo(24f).Within(0.5f));
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.right, out _), Is.False);
+                Assert.That(TunnelTerrainCut.TryGetPlacementEnd(terrain, start, Vector3.forward,
+                    out Vector3 automaticEnd), Is.True);
+                Assert.That(automaticEnd, Is.EqualTo(end));
+                Assert.That(TunnelTerrainCut.TryGetPlacementEnd(terrain, start, Vector3.right,
+                    out Vector3 segmentEnd), Is.True);
+                Assert.That(segmentEnd, Is.EqualTo(start + Vector3.right * 20f));
 
                 var cut = tunnel.AddComponent<TunnelTerrainCut>();
                 Assert.That(cut.TryOpen(terrain, start, end), Is.True);
