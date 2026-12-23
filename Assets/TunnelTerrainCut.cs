@@ -143,26 +143,15 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 if (!previous[z, x] || opened[z, x]) continue;
                 int gridX = origin.x + x;
                 int gridZ = origin.y + z;
-                float a = editableData.GetHeight(gridX, gridZ);
-                float b = editableData.GetHeight(gridX + 1, gridZ);
-                float c = editableData.GetHeight(gridX, gridZ + 1);
-                float d = editableData.GetHeight(gridX + 1, gridZ + 1);
-                if (terrainOrigin.y + Mathf.Min(a, b, c, d) < roofHeight) continue;
-
-                int first = vertices.Count;
-                AddVertex(gridX, gridZ, a);
-                AddVertex(gridX + 1, gridZ, b);
-                AddVertex(gridX, gridZ + 1, c);
-                AddVertex(gridX + 1, gridZ + 1, d);
-                triangles.Add(first);
-                triangles.Add(first + 2);
-                triangles.Add(first + 1);
-                triangles.Add(first + 1);
-                triangles.Add(first + 2);
-                triangles.Add(first + 3);
+                Vector3 a = SampleVertex(gridX, gridZ);
+                Vector3 b = SampleVertex(gridX + 1, gridZ);
+                Vector3 c = SampleVertex(gridX, gridZ + 1);
+                Vector3 d = SampleVertex(gridX + 1, gridZ + 1);
+                AddClippedTriangle(a, c, b);
+                AddClippedTriangle(b, c, d);
             }
 
-        if (vertices.Count == 0) return;
+        if (triangles.Count == 0) return;
         slopeMesh = new Mesh { name = "Tunnel slope" };
         if (vertices.Count > ushort.MaxValue)
             slopeMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
@@ -180,10 +169,46 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         slopeCover.AddComponent<MeshRenderer>().sharedMaterial = editable.GetSlopeMaterial();
         slopeCover.AddComponent<MeshCollider>().sharedMesh = slopeMesh;
 
-        void AddVertex(int gridX, int gridZ, float height)
+        Vector3 SampleVertex(int gridX, int gridZ)
         {
-            var uv = new Vector2((float)gridX / resolution, (float)gridZ / resolution);
-            Vector3 position = terrainOrigin + new Vector3(uv.x * size.x, height, uv.y * size.z);
+            return terrainOrigin + new Vector3(
+                (float)gridX / resolution * size.x,
+                editableData.GetHeight(gridX, gridZ),
+                (float)gridZ / resolution * size.z);
+        }
+
+        void AddClippedTriangle(Vector3 a, Vector3 b, Vector3 c)
+        {
+            int first = vertices.Count;
+            AppendClippedEdge(c, a);
+            AppendClippedEdge(a, b);
+            AppendClippedEdge(b, c);
+            for (int i = first + 1; i + 1 < vertices.Count; i++)
+            {
+                triangles.Add(first);
+                triangles.Add(i);
+                triangles.Add(i + 1);
+            }
+        }
+
+        void AppendClippedEdge(Vector3 from, Vector3 to)
+        {
+            // Exact roof-height vertices are emitted once, as the end of their edge.
+            if ((from.y < roofHeight && to.y > roofHeight) ||
+                (from.y > roofHeight && to.y < roofHeight))
+            {
+                float t = (roofHeight - from.y) / (to.y - from.y);
+                Vector3 intersection = Vector3.LerpUnclamped(from, to, t);
+                intersection.y = roofHeight;
+                AddVertex(intersection);
+            }
+            if (to.y >= roofHeight) AddVertex(to);
+        }
+
+        void AddVertex(Vector3 position)
+        {
+            Vector3 offset = position - terrainOrigin;
+            var uv = new Vector2(offset.x / size.x, offset.z / size.z);
             vertices.Add(toLocal.MultiplyPoint3x4(position));
             normals.Add(toLocalNormal.MultiplyVector(editableData.GetInterpolatedNormal(uv.x, uv.y)).normalized);
             uvs.Add(uv);

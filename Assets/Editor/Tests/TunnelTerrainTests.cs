@@ -42,8 +42,8 @@ namespace Tests.Editor
                 MeshCollider cover = tunnel.GetComponentInChildren<MeshCollider>();
                 Assert.That(cover, Is.Not.Null);
                 Assert.That(cover.bounds.min.y, Is.GreaterThanOrEqualTo(start.y + 4f));
-                Assert.That(cover.bounds.min.z, Is.GreaterThan(9f));
-                Assert.That(cover.bounds.max.z, Is.LessThan(22f));
+                Assert.That(cover.bounds.min.z, Is.EqualTo(12.04f).Within(0.01f));
+                Assert.That(cover.bounds.max.z, Is.EqualTo(19.96f).Within(0.01f));
 
                 tunnel.SetActive(false);
                 Assert.That(cover.gameObject.activeInHierarchy, Is.False);
