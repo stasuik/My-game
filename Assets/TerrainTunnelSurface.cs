@@ -20,12 +20,12 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
 
     private void ApplyGrassLayer(TerrainData data)
     {
-        if (grassTexture == null || FindTexturedLayer(data) != null) return;
+        if (grassTexture == null) return;
 
         runtimeGrass = new TerrainLayer
         {
             diffuseTexture = grassTexture,
-            tileSize = new Vector2(data.size.x, data.size.z) / 1000f,
+            tileSize = new Vector2(2f, 2f),
             smoothness = 0f
         };
         data.terrainLayers = new[] { runtimeGrass };
@@ -64,7 +64,7 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
         Texture2D texture = layer != null ? layer.diffuseTexture : grassTexture;
         if (texture != null)
         {
-            Vector2 tileSize = layer != null ? layer.tileSize : new Vector2(runtime.size.x, runtime.size.z) / 1000f;
+            Vector2 tileSize = layer != null ? layer.tileSize : new Vector2(2f, 2f);
             Vector2 tileOffset = layer != null ? layer.tileOffset : Vector2.zero;
             slopeMaterial.SetTexture("_BaseMap", texture);
             slopeMaterial.SetTextureScale("_BaseMap",
