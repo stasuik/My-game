@@ -22,7 +22,7 @@ namespace Tests.Editor
             try
             {
                 var terrain = terrainObject.GetComponent<Terrain>();
-                Vector3 start = new Vector3(32f, 0.04f, 8f);
+                Vector3 start = new Vector3(32.25f, 0.04f, 8f);
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.forward, out Vector3 end), Is.True);
                 Assert.That(end.z, Is.EqualTo(24f).Within(0.5f));
                 Assert.That(TunnelTerrainCut.TryFindExit(terrain, start, Vector3.right, out _), Is.False);
@@ -51,12 +51,20 @@ namespace Tests.Editor
                 Assert.That(cover.bounds.min.z, Is.EqualTo(12.04f).Within(0.01f));
                 Assert.That(cover.bounds.max.z, Is.EqualTo(19.96f).Within(0.01f));
 
+                Transform transition = tunnel.transform.Find("Tunnel terrain transition");
+                Assert.That(transition, Is.Not.Null);
+                var transitionCollider = transition.GetComponent<MeshCollider>();
+                Assert.That(transitionCollider.bounds.min.x, Is.EqualTo(28f).Within(0.01f));
+                Assert.That(transitionCollider.bounds.max.x, Is.EqualTo(28.25f).Within(0.01f));
+
                 tunnel.SetActive(false);
+                Assert.That(transition.gameObject.activeInHierarchy, Is.False);
                 Assert.That(cover.gameObject.activeInHierarchy, Is.False);
                 Assert.That(current.IsHole(32, 16), Is.False);
                 Assert.That(current.IsHole(32, 9), Is.False);
                 Assert.That(current.IsHole(32, 22), Is.False);
                 tunnel.SetActive(true);
+                Assert.That(transition.gameObject.activeInHierarchy, Is.True);
                 Assert.That(cover.gameObject.activeInHierarchy, Is.True);
                 Assert.That(current.IsHole(32, 16), Is.True);
                 Assert.That(current.IsHole(32, 9), Is.True);
