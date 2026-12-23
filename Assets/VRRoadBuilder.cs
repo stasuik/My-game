@@ -845,6 +845,8 @@ public class VRRoadBuilder : MonoBehaviour
 
         var segment = tunnel.GetComponent<RoadSegment>();
         TunnelTerrainCut neighbor = startTarget != null ? startTarget.GetComponentInParent<TunnelTerrainCut>() : null;
+        Collider[] modelColliders = tunnel.GetComponentsInChildren<Collider>();
+        MeshRenderer[] modelRenderers = tunnel.GetComponentsInChildren<MeshRenderer>();
         var cut = tunnel.AddComponent<TunnelTerrainCut>();
         if ((startTarget != null && (neighbor == null || !segment.StartPoint.Connect(startTarget))) ||
             !cut.TryOpen(surface, start, end, neighbor))
@@ -854,7 +856,7 @@ public class VRRoadBuilder : MonoBehaviour
             return null;
         }
 
-        cut.CreateTunnelSurfaces(start, end, item.tunnelExteriorMaterial);
+        cut.CreateTunnelSurfaces(start, end, item.tunnelExteriorMaterial, modelRenderers, modelColliders);
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(tunnel, item.itemName));
         return tunnel;
     }
