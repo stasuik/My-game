@@ -16,6 +16,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private bool[,] opened;
     private GameObject slopeCover;
     private Mesh slopeMesh;
+    private GameObject portalTransition;
+    private Mesh portalMesh;
 
     public static bool TryFindExit(Terrain terrain, Vector3 start, Vector3 direction, out Vector3 end)
     {
@@ -149,6 +151,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             editable = terrain.gameObject.AddComponent<TerrainTunnelSurface>();
         editableData = editable.GetEditableData();
         CreateSlopeCover(editable, start.y + Height);
+        CreatePortalTransition(editable, start, direction, length);
         Apply(opened);
         return true;
     }
@@ -242,23 +245,126 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         }
     }
 
+    private void CreatePortalTransition(TerrainTunnelSurface editable, Vector3 start, Vector3 forward, float length)
+    {
+        int resolution = editableData.holesResolution;
+        Vector3 terrainOrigin = surface.GetPosition();
+        Vector3 size = editableData.size;
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        float halfWidth = Width * 0.5f;
+        var vertices = new List<Vector3>();
+        var uvs = new List<Vector2>();
+        var triangles = new List<int>();
+        for (int z = 0; z < opened.GetLength(0); z++)
+            for (int x = 0; x < opened.GetLength(1); x++)
+            {
+                if (!previous[z, x] || opened[z, x]) continue;
+                int gridX = origin.x + x;
+                int gridZ = origin.y + z;
+                AddBoundary(gridX - 1, gridZ, gridX, gridZ, gridX, gridZ + 1);
+                AddBoundary(gridX + 1, gridZ, gridX + 1, gridZ + 1, gridX + 1, gridZ);
+                AddBoundary(gridX, gridZ - 1, gridX + 1, gridZ, gridX, gridZ);
+                AddBoundary(gridX, gridZ + 1, gridX, gridZ + 1, gridX + 1, gridZ + 1);
+            }
+
+        if (triangles.Count == 0) return;
+        portalMesh = new Mesh { name = "Tunnel terrain transition" };
+        if (vertices.Count > ushort.MaxValue)
+            portalMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        portalMesh.SetVertices(vertices);
+        portalMesh.SetUVs(0, uvs);
+        portalMesh.SetTriangles(triangles, 0);
+        portalMesh.RecalculateNormals();
+        portalTransition = new GameObject("Tunnel terrain transition");
+        portalTransition.layer = surface.gameObject.layer;
+        portalTransition.transform.SetParent(transform, false);
+        portalTransition.AddComponent<MeshFilter>().sharedMesh = portalMesh;
+        portalTransition.AddComponent<MeshRenderer>().sharedMaterial = editable.GetSlopeMaterial();
+        portalTransition.AddComponent<MeshCollider>().sharedMesh = portalMesh;
+
+        void AddBoundary(int neighborX, int neighborZ, int ax, int az, int bx, int bz)
+        {
+            if (neighborX < 0 || neighborZ < 0 || neighborX >= resolution || neighborZ >= resolution)
+                return;
+            int x = neighborX - origin.x;
+            int z = neighborZ - origin.y;
+            if (x >= 0 && z >= 0 && x < opened.GetLength(1) && z < opened.GetLength(0) && !opened[z, x])
+                return;
+            if (editableData.IsHole(neighborX, neighborZ)) return;
+
+            Vector3 a = Sample(ax, az);
+            Vector3 b = Sample(bx, bz);
+            // Only join the side of the shell. Leave the cross-section of each portal open.
+            float side = Mathf.Sign(Vector3.Dot((a + b) * 0.5f - start, right));
+            float aDistance = side * Vector3.Dot(a - start, right) - halfWidth;
+            float bDistance = side * Vector3.Dot(b - start, right) - halfWidth;
+            if (Mathf.Max(aDistance, bDistance) <= 0.001f) return;
+            if (aDistance < 0f) a = Vector3.Lerp(a, b, -aDistance / (bDistance - aDistance));
+            if (bDistance < 0f) b = Vector3.Lerp(b, a, -bDistance / (aDistance - bDistance));
+
+            Vector3 innerA = ShellEdge(a, side);
+            Vector3 innerB = ShellEdge(b, side);
+            int first = vertices.Count;
+            Append(a);
+            Append(b);
+            Append(innerA);
+            Append(innerB);
+            triangles.Add(first);
+            triangles.Add(first + 1);
+            triangles.Add(first + 2);
+            triangles.Add(first + 1);
+            triangles.Add(first + 3);
+            triangles.Add(first + 2);
+        }
+
+        Vector3 Sample(int x, int z)
+        {
+            return terrainOrigin + new Vector3((float)x / resolution * size.x,
+                editableData.GetHeight(x, z), (float)z / resolution * size.z);
+        }
+
+        Vector3 ShellEdge(Vector3 point, float side)
+        {
+            float along = Mathf.Clamp(Vector3.Dot(point - start, forward), 0f, length);
+            Vector3 edge = start + forward * along + right * (side * halfWidth);
+            edge.y = Mathf.Clamp(point.y, start.y, start.y + Height);
+            return edge;
+        }
+
+        void Append(Vector3 point)
+        {
+            vertices.Add(transform.InverseTransformPoint(point));
+            Vector3 offset = point - terrainOrigin;
+            uvs.Add(new Vector2(offset.x / size.x, offset.z / size.z));
+        }
+    }
+
     private void OnEnable()
     {
         Apply(opened);
         if (slopeCover != null) slopeCover.SetActive(true);
+        if (portalTransition != null) portalTransition.SetActive(true);
     }
 
     private void OnDisable()
     {
         if (slopeCover != null) slopeCover.SetActive(false);
+        if (portalTransition != null) portalTransition.SetActive(false);
         Apply(previous);
     }
 
     private void OnDestroy()
     {
-        if (slopeMesh == null) return;
-        if (Application.isPlaying) Destroy(slopeMesh);
-        else DestroyImmediate(slopeMesh);
+        if (Application.isPlaying)
+        {
+            Destroy(slopeMesh);
+            Destroy(portalMesh);
+        }
+        else
+        {
+            DestroyImmediate(slopeMesh);
+            DestroyImmediate(portalMesh);
+        }
     }
 
     private void Apply(bool[,] snapshot)
