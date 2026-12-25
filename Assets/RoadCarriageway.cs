@@ -415,6 +415,8 @@ public sealed class RoadCarriageway : MonoBehaviour
 
         if (roadCollider != null) roadCollider.sharedMesh = null;
         mesh.Clear();
+        if (vertices.Count > ushort.MaxValue)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
         mesh.subMeshCount = 3;
         mesh.SetTriangles(asphalt, 0);

@@ -943,7 +943,11 @@ public class VRRoadBuilder : MonoBehaviour
 
         Vector3 offset = Vector3.up * item.heightOffset;
         BridgeElevation elevation = GetBridgeElevation(points, item, startTarget, endTarget);
-        points = GetSpanSections(points, item, elevation);
+        List<Vector3> supportPoints = GetSpanSections(points, item, elevation);
+        // A procedural bridge shares one deck and collider across all support bays.
+        points = elevation != null
+            ? new List<Vector3> { points[0], points[points.Count - 1] }
+            : supportPoints;
         int last = points.Count - 1;
         Vector3 firstDirection = points[1] - points[0];
         Vector3 lastDirection = points[last] - points[last - 1];
@@ -961,14 +965,12 @@ public class VRRoadBuilder : MonoBehaviour
         GameObject container = new GameObject("Built_" + item.itemName);
 
         SnapPoint previous = startTarget;
-        float markingOffset = 0f;
         for (int i = 1; i < points.Count; i++)
         {
             GameObject built = SpawnSegment(item.finalPrefab, points[i - 1],
                 points[i], item, container.transform, false, lanesCount,
-                previous, i == last ? endTarget : null, curbs, markingOffset, elevation);
+                previous, i == last ? endTarget : null, curbs, elevation: elevation);
             if (built == null) continue;
-            markingOffset += Vector3.ProjectOnPlane(points[i] - points[i - 1], Vector3.up).magnitude;
             var segment = built.GetComponent<RoadSegment>();
             bool connected = ConnectRoadEnd(segment.StartPoint, previous);
             if (!connected && previous != null &&
@@ -999,7 +1001,7 @@ public class VRRoadBuilder : MonoBehaviour
         if (connectedEnd && endTarget.JunctionHost == null)
             previous.GetComponentInParent<RoadSegment>().CloseSeam(previous, endTarget);
 
-        SpawnStructurePillars(points, container.transform, false, item, elevation);
+        SpawnStructurePillars(supportPoints, container.transform, false, item, elevation);
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(container, item.itemName));
         return container;
     }
