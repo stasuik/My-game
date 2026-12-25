@@ -385,7 +385,7 @@ public class VRConstructionController : MonoBehaviour
 
         endSnap = target;
         lastValidHitPoint = cursor;
-        roadBuilder.DrawGhostRoad(new List<Vector3> { start, cursor }, item, startSnap, endSnap,
+        roadBuilder.DrawBridgeGhost(start, cursor, item, startSnap, endSnap,
             buildManager.BridgeLanes, buildManager.RoadCurbs);
         roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
     }

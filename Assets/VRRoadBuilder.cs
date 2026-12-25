@@ -15,6 +15,9 @@ public class VRRoadBuilder : MonoBehaviour
     private GameObject stretchGhost;
     private RoadArc arcGhost;
     private RoadCarriageway carriagewayGhost;
+    private RoadCarriageway bridgeGhost;
+    private readonly List<GameObject> bridgeGhostPillars = new List<GameObject>();
+    private readonly List<Vector3> bridgeGhostSections = new List<Vector3>();
     private BuildableItem stretchGhostItem;
     private int stretchGhostLanes;
 
@@ -842,18 +845,44 @@ public class VRRoadBuilder : MonoBehaviour
         PositionSegment(stretchGhost, prefab, item, start + offset, end + offset);
     }
 
+    public void DrawBridgeGhost(Vector3 start, Vector3 end, BuildableItem item, SnapPoint startTarget,
+        SnapPoint endTarget, int lanes, bool curbs)
+    {
+        Vector3 run = Vector3.ProjectOnPlane(end - start, Vector3.up);
+        if (run.sqrMagnitude < 0.0001f ||
+            !TryGetBridgeProfile(startTarget, endTarget, lanes, curbs, out lanes, out curbs))
+            return;
+
+        if (bridgeGhost == null)
+        {
+            ClearGhostRoad();
+            bridgeGhost = CreateCarriageway(null, true);
+            ghostContainer = bridgeGhost.gameObject;
+        }
+
+        Vector3 offset = Vector3.up * item.heightOffset;
+        var elevation = new BridgeElevation(start + offset, end + offset, startTarget, endTarget);
+        bridgeGhost.SetPath(start + offset, run.normalized, run.magnitude, 0f, lanes, curbs,
+            out _, out _, elevation.Sample, end.y + offset.y, isBridgeDeck: true, isBridgePreview: true);
+
+        FillSpanSections(start, end, item, elevation, bridgeGhostSections);
+        SpawnStructurePillars(bridgeGhostSections, ghostContainer.transform, true, item, elevation, reusePreview: true);
+    }
+
     public void DrawGhostRoad(List<Vector3> points, BuildableItem item,
         SnapPoint startTarget = null, SnapPoint endTarget = null, int lanesCount = 1, bool curbs = false)
     {
+        if (points.Count >= 2 && item.useCarriageway && item.IsSectionedSpan)
+        {
+            DrawBridgeGhost(points[0], points[points.Count - 1], item, startTarget, endTarget, lanesCount, curbs);
+            return;
+        }
+
         ClearGhostRoad();
         if (points.Count < 2) return;
 
         GameObject prefab = item.ghostPrefab != null ? item.ghostPrefab : item.finalPrefab;
         if (prefab == null && !item.useCarriageway) return;
-        if (item.useCarriageway && item.IsSectionedSpan &&
-            !TryGetBridgeProfile(startTarget, endTarget, lanesCount, curbs, out lanesCount, out curbs))
-            return;
-
         ghostContainer = new GameObject("[GHOST_STRUCTURE]");
 
         BridgeElevation elevation = GetBridgeElevation(points, item, startTarget, endTarget);
@@ -878,12 +907,19 @@ public class VRRoadBuilder : MonoBehaviour
     {
         if (!item.singleSpan) return points;
 
-        Vector3 start = points[0];
-        Vector3 end = points[points.Count - 1];
+        var sections = new List<Vector3>();
+        FillSpanSections(points[0], points[points.Count - 1], item, elevation, sections);
+        return sections;
+    }
+
+    private static void FillSpanSections(Vector3 start, Vector3 end, BuildableItem item,
+        BridgeElevation elevation, List<Vector3> sections)
+    {
         int count = item.maxSpanSectionLength > 0f
             ? Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(start, end) / item.maxSpanSectionLength))
             : 1;
-        var sections = new List<Vector3>(count + 1) { start };
+        sections.Clear();
+        sections.Add(start);
         for (int i = 1; i < count; i++)
         {
             Vector3 joint = Vector3.Lerp(start, end, (float)i / count);
@@ -891,7 +927,6 @@ public class VRRoadBuilder : MonoBehaviour
             sections.Add(joint);
         }
         sections.Add(end);
-        return sections;
     }
 
     public GameObject BuildFinalRoad(List<Vector3> points, BuildableItem item,
@@ -976,6 +1011,8 @@ public class VRRoadBuilder : MonoBehaviour
         stretchGhost = null;
         arcGhost = null;
         carriagewayGhost = null;
+        bridgeGhost = null;
+        bridgeGhostPillars.Clear();
         stretchGhostItem = null;
         ShowSnapIndicator(null);
     }
@@ -1015,9 +1052,13 @@ public class VRRoadBuilder : MonoBehaviour
     }
 
     private void SpawnStructurePillars(List<Vector3> points, Transform parent, bool isGhost, BuildableItem item,
-        BridgeElevation elevation)
+        BridgeElevation elevation, bool reusePreview = false)
     {
-        if (item.snapToTerrain || !item.generatePillars) return;
+        if (item.snapToTerrain || !item.generatePillars)
+        {
+            if (reusePreview) HideUnusedBridgePillars(0);
+            return;
+        }
 
         if (item.singleSpan)
         {
@@ -1041,12 +1082,24 @@ public class VRRoadBuilder : MonoBehaviour
             // Seat the flat cap below the deck surface even at its downhill edge.
             float fallAcrossRadius = Mathf.Abs(span.y) / run * diameter * 0.5f;
             Vector3 offset = Vector3.up * (item.heightOffset - fallAcrossRadius - 0.05f);
-            foreach (Vector3 joint in points)
+            for (int i = 0; i < points.Count; i++)
             {
+                Vector3 joint = points[i];
                 Vector3 cap = joint + offset;
                 if (elevation != null) cap.y = elevation.LowestCapHeight(joint, diameter * 0.5f) - 0.05f;
-                SpawnPillar(cap, parent, isGhost, item);
+                if (reusePreview)
+                {
+                    if (i == bridgeGhostPillars.Count) bridgeGhostPillars.Add(null);
+                    GameObject previous = bridgeGhostPillars[i];
+                    GameObject pillar = SpawnPillar(cap, parent, true, item, previous);
+                    if (pillar != null) bridgeGhostPillars[i] = pillar;
+                    else if (previous != null) previous.SetActive(false);
+                }
+                else
+                    SpawnPillar(cap, parent, isGhost, item);
             }
+
+            if (reusePreview) HideUnusedBridgePillars(points.Count);
             return;
         }
 
@@ -1057,22 +1110,39 @@ public class VRRoadBuilder : MonoBehaviour
         }
     }
 
-    private void SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item)
+    private void HideUnusedBridgePillars(int count)
+    {
+        for (int i = count; i < bridgeGhostPillars.Count; i++)
+            if (bridgeGhostPillars[i] != null) bridgeGhostPillars[i].SetActive(false);
+    }
+
+    private GameObject SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item,
+        GameObject reusable = null)
     {
         var ray = new Ray(position, Vector3.down);
         RaycastHit hit;
         if (terrain != null && terrain.TryGetComponent<TerrainCollider>(out var ground))
         {
-            if (!ground.Raycast(ray, out hit, 200f)) return;
+            if (!ground.Raycast(ray, out hit, 200f)) return null;
         }
         else if (!Physics.Raycast(ray, out hit, 200f, terrainLayer, QueryTriggerInteraction.Ignore))
         {
-            return;
+            return null;
         }
         float d = hit.distance;
-        if (d < item.minPillarHeight) return;
+        if (d < item.minPillarHeight) return null;
 
         Vector3 pPos = position + Vector3.down * (d * 0.5f);
+
+        if (reusable != null)
+        {
+            Vector3 scale = reusable.transform.localScale;
+            scale.y = d * 0.5f;
+            reusable.transform.position = pPos;
+            reusable.transform.localScale = scale;
+            reusable.SetActive(true);
+            return reusable;
+        }
 
         if (bridgePillarPrefab != null)
         {
@@ -1090,6 +1160,7 @@ public class VRRoadBuilder : MonoBehaviour
                     if (r.gameObject.GetComponent<Collider>() == null)
                         r.gameObject.AddComponent<MeshCollider>();
             }
+            return p;
         }
         else
         {
@@ -1110,6 +1181,7 @@ public class VRRoadBuilder : MonoBehaviour
                 Destroy(p.GetComponent<Collider>());
                 p.AddComponent<MeshCollider>().convex = true;
             }
+            return p;
         }
     }
 

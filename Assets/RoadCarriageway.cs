@@ -30,9 +30,14 @@ public sealed class RoadCarriageway : MonoBehaviour
     private readonly SortedSet<float> deckCuts = new();
     private const float SampleSpacing = 0.5f;
     private const float BridgeSampleSpacing = 0.2f;
-    private int SectionCount => Mathf.Max(1, Mathf.CeilToInt(length /
-        (isBridgeDeck ? BridgeSampleSpacing : SampleSpacing)));
+    private const float BridgePreviewSampleSpacing = 1f;
+    private float sampleSpacing = SampleSpacing;
+    private int SectionCount => Mathf.Max(1, Mathf.CeilToInt(length / sampleSpacing));
     private readonly List<float> heights = new List<float>();
+    private readonly List<Vector3> vertices = new List<Vector3>();
+    private readonly List<int> asphalt = new List<int>();
+    private readonly List<int> markings = new List<int>();
+    private readonly List<int> curbFaces = new List<int>();
     private Mesh mesh;
     private Material[] materials;
     private MeshCollider roadCollider;
@@ -44,10 +49,12 @@ public sealed class RoadCarriageway : MonoBehaviour
         int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
         System.Func<Vector3, float> groundHeight = null, float? endHeight = null,
         SnapPoint startSnap = null, SnapPoint endSnap = null, float markingOffset = 0f,
-        bool isBridgeDeck = false)
+        bool isBridgeDeck = false, bool isBridgePreview = false)
     {
         this.markingOffset = markingOffset;
         this.isBridgeDeck = isBridgeDeck;
+        sampleSpacing = isBridgePreview ? BridgePreviewSampleSpacing :
+            isBridgeDeck ? BridgeSampleSpacing : SampleSpacing;
         transform.position = start;
         forward = direction.normalized;
         right = Vector3.Cross(Vector3.up, forward).normalized;
@@ -357,10 +364,10 @@ public sealed class RoadCarriageway : MonoBehaviour
             GetComponent<MeshRenderer>().sharedMaterials = materials;
         }
 
-        var vertices = new List<Vector3>();
-        var asphalt = new List<int>();
-        var markings = new List<int>();
-        var curbFaces = new List<int>();
+        vertices.Clear();
+        asphalt.Clear();
+        markings.Clear();
+        curbFaces.Clear();
         float halfWidth = Lanes * LaneWidth * 0.5f;
         float deckEdge = halfWidth + (Curbs ? CurbWidth : 0f);
         deckCuts.Clear();
