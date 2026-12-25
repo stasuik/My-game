@@ -9,6 +9,8 @@ public sealed class RoadCarriageway : MonoBehaviour
 {
     public const float LaneWidth = 3.5f;
     private const float DeckThickness = 0.24f;
+    private const float ParapetHeight = 0.95f;
+    private const float ParapetWidth = 0.20f;
     internal const float CurbWidth = 0.18f;
     private const float CurbHeight = 0.12f;
 
@@ -27,6 +29,9 @@ public sealed class RoadCarriageway : MonoBehaviour
     private readonly List<(float lateral, Vector3 correction)> endProfile = new();
     private readonly SortedSet<float> deckCuts = new();
     private const float SampleSpacing = 0.5f;
+    private const float BridgeSampleSpacing = 0.2f;
+    private int SectionCount => Mathf.Max(1, Mathf.CeilToInt(length /
+        (isBridgeDeck ? BridgeSampleSpacing : SampleSpacing)));
     private readonly List<float> heights = new List<float>();
     private Mesh mesh;
     private Material[] materials;
@@ -38,9 +43,11 @@ public sealed class RoadCarriageway : MonoBehaviour
     public void SetPath(Vector3 start, Vector3 direction, float distance, float angle,
         int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
         System.Func<Vector3, float> groundHeight = null, float? endHeight = null,
-        SnapPoint startSnap = null, SnapPoint endSnap = null, float markingOffset = 0f)
+        SnapPoint startSnap = null, SnapPoint endSnap = null, float markingOffset = 0f,
+        bool isBridgeDeck = false)
     {
         this.markingOffset = markingOffset;
+        this.isBridgeDeck = isBridgeDeck;
         transform.position = start;
         forward = direction.normalized;
         right = Vector3.Cross(Vector3.up, forward).normalized;
@@ -49,29 +56,37 @@ public sealed class RoadCarriageway : MonoBehaviour
         heights.Clear();
         if (groundHeight != null)
         {
-            int sections = Mathf.Max(1, Mathf.CeilToInt(length / SampleSpacing));
+            int sections = SectionCount;
             for (int i = 0; i <= sections; i++)
             {
                 Sample(length * i / sections, out Vector3 point, out _, out _);
                 heights.Add(groundHeight(start + point) - start.y);
             }
 
-            // Light smoothing; blend back to fixed connection heights near the ends.
-            float startCorrection = -heights[0];
-            float endCorrection = endHeight.HasValue ? endHeight.Value - start.y - heights[sections] : 0f;
-            float previous = heights[0];
-            for (int i = 1; i < sections; i++)
+            if (!isBridgeDeck)
             {
-                float current = heights[i];
-                float distanceAlong = length * i / sections;
-                float blendLength = Mathf.Min(2f, length * 0.5f);
-                heights[i] = (previous + 2f * current + heights[i + 1]) * 0.25f
-                    + startCorrection * (1f - Mathf.Clamp01(distanceAlong / blendLength))
-                    + endCorrection * (1f - Mathf.Clamp01((length - distanceAlong) / blendLength));
-                previous = current;
+                // Light smoothing; blend back to fixed connection heights near the ends.
+                float startCorrection = -heights[0];
+                float endCorrection = endHeight.HasValue ? endHeight.Value - start.y - heights[sections] : 0f;
+                float previous = heights[0];
+                for (int i = 1; i < sections; i++)
+                {
+                    float current = heights[i];
+                    float distanceAlong = length * i / sections;
+                    float blendLength = Mathf.Min(2f, length * 0.5f);
+                    heights[i] = (previous + 2f * current + heights[i + 1]) * 0.25f
+                        + startCorrection * (1f - Mathf.Clamp01(distanceAlong / blendLength))
+                        + endCorrection * (1f - Mathf.Clamp01((length - distanceAlong) / blendLength));
+                    previous = current;
+                }
+                heights[0] = 0f;
+                heights[sections] += endCorrection;
             }
-            heights[0] = 0f;
-            heights[sections] += endCorrection;
+            else
+            {
+                heights[0] = 0f;
+                if (endHeight.HasValue) heights[sections] = endHeight.Value - start.y;
+            }
         }
         Sample(length, out Vector3 center, out _, out endForward);
         if (heights.Count > 0) center.y = heights[heights.Count - 1];
@@ -88,10 +103,9 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     private void OnDisable() => ActiveRoads.Remove(this);
 
-    public void Attach(RoadSegment roadSegment, bool isBridgeDeck = false)
+    public void Attach(RoadSegment roadSegment)
     {
         segment = roadSegment;
-        this.isBridgeDeck = isBridgeDeck;
         if (isActiveAndEnabled && !isBridgeDeck) ActiveRoads.Add(this);
         roadCollider = gameObject.AddComponent<MeshCollider>();
         roadCollider.sharedMesh = mesh;
@@ -137,7 +151,7 @@ public sealed class RoadCarriageway : MonoBehaviour
         bounds.Expand(2f * Mathf.Sqrt(bestMiss));
         if (!bounds.IntersectRay(ray, out float entry) || entry > reach) return;
 
-        int sections = Mathf.Max(1, Mathf.CeilToInt(length / SampleSpacing));
+        int sections = SectionCount;
         for (int side = -1; side <= 1; side += 2)
         {
             float halfSpan = GetJunctionHalfSpan(side, branchHalfWidth);
@@ -239,6 +253,16 @@ public sealed class RoadCarriageway : MonoBehaviour
         if (isActiveAndEnabled) Rebuild(Lanes, Curbs);
     }
 
+    internal float GetOutwardGrade(SnapPoint point)
+    {
+        if (segment == null || heights.Count < 2) return 0f;
+        int last = heights.Count - 1;
+        float rise = point == segment.StartPoint
+            ? heights[0] - heights[1]
+            : heights[last] - heights[last - 1];
+        return rise / (length / last);
+    }
+
     private float GetPathHeight(float distance)
     {
         if (heights.Count == 0) return 0f;
@@ -256,7 +280,7 @@ public sealed class RoadCarriageway : MonoBehaviour
         if (host == null) return;
 
         // Use the host mesh's actual edge, including the chords between samples on a curve.
-        int sections = Mathf.Max(1, Mathf.CeilToInt(host.length / SampleSpacing));
+        int sections = host.SectionCount;
         float from = point.JunctionDistance - point.JunctionHalfSpan;
         float to = point.JunctionDistance + point.JunctionHalfSpan;
         int first = Mathf.Max(0, Mathf.FloorToInt(from / host.length * sections));
@@ -379,6 +403,7 @@ public sealed class RoadCarriageway : MonoBehaviour
                 AddRoadEdge(vertices, asphalt, curbFaces, opening, from, side, halfWidth, false);
             }
             AddRoadEdge(vertices, asphalt, curbFaces, from, length, side, halfWidth, Curbs);
+            if (isBridgeDeck) AddParapet(vertices, curbFaces, side, deckEdge);
         }
 
         if (roadCollider != null) roadCollider.sharedMesh = null;
@@ -461,14 +486,29 @@ public sealed class RoadCarriageway : MonoBehaviour
         AddStrip(vertices, curbs, from, to, rightOffset, CurbHeight, rightOffset, 0);
     }
 
+    private void AddParapet(List<Vector3> vertices, List<int> triangles, int side, float deckEdge)
+    {
+        float inner = side * (deckEdge - 0.025f);
+        float outer = inner + side * ParapetWidth;
+        float left = Mathf.Min(inner, outer);
+        float right = Mathf.Max(inner, outer);
+
+        AddStrip(vertices, triangles, 0, length, left, -DeckThickness, left, ParapetHeight);
+        AddStrip(vertices, triangles, 0, length, left, ParapetHeight, right, ParapetHeight);
+        AddStrip(vertices, triangles, 0, length, right, ParapetHeight, right, -DeckThickness);
+        AddStrip(vertices, triangles, 0, length, right, -DeckThickness, left, -DeckThickness);
+        AddDeckEnd(vertices, triangles, 0, left, right, ParapetHeight);
+        AddDeckEnd(vertices, triangles, length, right, left, ParapetHeight);
+    }
+
     private void AddDeckEnd(List<Vector3> vertices, List<int> triangles, float distance,
-        float firstOffset, float secondOffset)
+        float firstOffset, float secondOffset, float top = 0f)
     {
         Vector3 first = GetDeckVertex(distance, firstOffset);
         Vector3 second = GetDeckVertex(distance, secondOffset);
         int index = vertices.Count;
-        vertices.Add(first);
-        vertices.Add(second);
+        vertices.Add(first + Vector3.up * top);
+        vertices.Add(second + Vector3.up * top);
         vertices.Add(first - Vector3.up * DeckThickness);
         vertices.Add(second - Vector3.up * DeckThickness);
         triangles.Add(index);
@@ -482,7 +522,7 @@ public sealed class RoadCarriageway : MonoBehaviour
     private void AddStrip(List<Vector3> vertices, List<int> triangles, float from, float to,
         float left, float leftHeight, float rightOffset, float rightHeight)
     {
-        int sections = Mathf.Max(1, Mathf.CeilToInt(length / SampleSpacing));
+        int sections = SectionCount;
         int first = Mathf.FloorToInt(from / length * sections) + 1;
         int last = Mathf.CeilToInt(to / length * sections) - 1;
         for (int section = first - 1; section <= last + 1; section++)

@@ -14,6 +14,13 @@ public class BuildManager : MonoBehaviour
         RoadLanes = Mathf.Clamp(count, 1, 3);
     }
 
+    public int BridgeLanes { get; private set; } = 1;
+
+    public void SetBridgeLanes(int count)
+    {
+        BridgeLanes = Mathf.Clamp(count, 1, 3);
+    }
+
     public bool RoadCurbs { get; private set; }
 
     public void SetRoadCurbs(bool enabled)

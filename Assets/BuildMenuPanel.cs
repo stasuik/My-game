@@ -221,7 +221,7 @@ public class BuildMenuPanel : MonoBehaviour
         RectTransform pane = NewPane(content, "Pane_Road");
         if (buildManager == null) return pane;
 
-        Label(pane, 0, 0, 280, 52, "Количество полос", 21, Ink, TextAnchor.MiddleLeft);
+        Label(pane, 0, 0, 280, 52, "Полосы дороги", 21, Ink, TextAnchor.MiddleLeft);
         MakeSegment(pane, 0, PaneW, 232, new[] { "1", "2", "3" },
             buildManager.RoadLanes - 1, index =>
             {
@@ -233,6 +233,13 @@ public class BuildMenuPanel : MonoBehaviour
             buildManager.SetRoadCurbs(enabled);
             status.text = enabled ? "Новая дорога с бордюром" : "Новая дорога без бордюра";
         });
+        Label(pane, 0, 128, 280, 52, "Полосы моста", 21, Ink, TextAnchor.MiddleLeft);
+        MakeSegment(pane, 128, PaneW, 232, new[] { "1", "2", "3" },
+            buildManager.BridgeLanes - 1, index =>
+            {
+                buildManager.SetBridgeLanes(index + 1);
+                status.text = "Полос у нового моста: " + buildManager.BridgeLanes;
+            });
         return pane;
     }
 

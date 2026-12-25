@@ -200,6 +200,77 @@ public class VRRoadBuilder : MonoBehaviour
             (!first.curbs.HasValue || !last.curbs.HasValue || first.curbs == last.curbs);
     }
 
+    private sealed class BridgeElevation
+    {
+        private readonly Vector3 start;
+        private readonly Vector3 forward;
+        private readonly float length;
+        private readonly float endHeight;
+        private readonly float startTangent;
+        private readonly float endTangent;
+
+        public BridgeElevation(Vector3 start, Vector3 end, SnapPoint startTarget, SnapPoint endTarget)
+        {
+            this.start = start;
+            Vector3 run = Vector3.ProjectOnPlane(end - start, Vector3.up);
+            length = Mathf.Max(0.001f, run.magnitude);
+            forward = run / length;
+            endHeight = end.y;
+            float grade = (end.y - start.y) / length;
+            startTangent = OutwardGrade(startTarget, grade) * length;
+            endTangent = -OutwardGrade(endTarget, -grade) * length;
+        }
+
+        private static float OutwardGrade(SnapPoint target, float fallback)
+        {
+            if (target == null) return fallback;
+            var road = target.GetComponentInParent<RoadCarriageway>();
+            if (road != null) return road.GetOutwardGrade(target);
+            float run = Vector3.ProjectOnPlane(target.Forward, Vector3.up).magnitude;
+            return run > 0.001f ? target.Forward.y / run : fallback;
+        }
+
+        private float Fraction(Vector3 position) => Vector3.Dot(position - start, forward) / length;
+
+        private float Height(float t)
+        {
+            float t2 = t * t;
+            float blend = t2 * (3f - 2f * t);
+            return Mathf.LerpUnclamped(start.y, endHeight, blend)
+                + t * (1f - t) * ((1f - t) * startTangent - t * endTangent);
+        }
+
+        private float Tangent(float t)
+        {
+            return 6f * t * (1f - t) * (endHeight - start.y)
+                + (1f - t) * (1f - 3f * t) * startTangent
+                + t * (3f * t - 2f) * endTangent;
+        }
+
+        public float Sample(Vector3 position) => Height(Mathf.Clamp01(Fraction(position)));
+
+        public float LowestCapHeight(Vector3 position, float radius)
+        {
+            float center = Fraction(position);
+            float from = Mathf.Clamp01(center - radius / length);
+            float to = Mathf.Clamp01(center + radius / length);
+            float first = Height(from);
+            float last = Height(to);
+            float third = (to - from) / 3f;
+            // A cubic stays above the lowest of its four Bézier control points.
+            return Mathf.Min(Mathf.Min(first, last),
+                Mathf.Min(first + third * Tangent(from), last - third * Tangent(to)));
+        }
+    }
+
+    private static BridgeElevation GetBridgeElevation(List<Vector3> points, BuildableItem item,
+        SnapPoint startTarget, SnapPoint endTarget)
+    {
+        if (!item.useCarriageway || !item.IsSectionedSpan) return null;
+        Vector3 offset = Vector3.up * item.heightOffset;
+        return new BridgeElevation(points[0] + offset, points[points.Count - 1] + offset, startTarget, endTarget);
+    }
+
     private static Vector3 GetSpanEndForward(BuildableItem item, Vector3 forward, SnapPoint target)
     {
         return item.IsSectionedSpan && target != null &&
@@ -476,7 +547,8 @@ public class VRRoadBuilder : MonoBehaviour
 
     private GameObject SpawnSegment(GameObject prefab, Vector3 a, Vector3 b,
         BuildableItem item, Transform parent, bool isGhost, int lanesCount = 1,
-        SnapPoint startSnap = null, SnapPoint endSnap = null, bool bridgeCurbs = false, float markingOffset = 0f)
+        SnapPoint startSnap = null, SnapPoint endSnap = null, bool bridgeCurbs = false, float markingOffset = 0f,
+        BridgeElevation elevation = null)
     {
         Vector3 start = a + Vector3.up * item.heightOffset;
         Vector3 end = b + Vector3.up * item.heightOffset;
@@ -495,14 +567,14 @@ public class VRRoadBuilder : MonoBehaviour
                 Vector3 forward = horizontal / length;
                 road.SetPath(start, forward, length, 0f, lanesCount, bridgeCurbs,
                     out Vector3 endPosition, out _,
-                    point => start.y + direction.y * (Vector3.Dot(point - start, forward) / length),
-                    end.y, markingOffset: markingOffset);
+                    elevation.Sample,
+                    end.y, markingOffset: markingOffset, isBridgeDeck: true);
                 if (!isGhost)
                 {
                     Vector3 startForward = GetSpanEndForward(item, forward, startSnap);
                     Vector3 endForward = GetSpanEndForward(item, -forward, endSnap);
                     var segment = AttachCarriageway(road, start, endPosition, startForward, -endForward,
-                        lanesCount, isBridgeDeck: true);
+                        lanesCount);
                     segment.StartPoint.RequiredLanes = segment.EndPoint.RequiredLanes = lanesCount;
                 }
             }
@@ -734,11 +806,11 @@ public class VRRoadBuilder : MonoBehaviour
     }
 
     private static RoadSegment AttachCarriageway(RoadCarriageway road, Vector3 start, Vector3 end,
-        Vector3 startForward, Vector3 endForward, int lanes, bool isBridgeDeck = false)
+        Vector3 startForward, Vector3 endForward, int lanes)
     {
         var segment = road.gameObject.AddComponent<RoadSegment>();
         segment.Initialize(start, end, startForward, endForward, lanes);
-        road.Attach(segment, isBridgeDeck);
+        road.Attach(segment);
         return segment;
     }
 
@@ -784,7 +856,8 @@ public class VRRoadBuilder : MonoBehaviour
 
         ghostContainer = new GameObject("[GHOST_STRUCTURE]");
 
-        points = GetSpanSections(points, item);
+        BridgeElevation elevation = GetBridgeElevation(points, item, startTarget, endTarget);
+        points = GetSpanSections(points, item, elevation);
         if (item.singleSpan && (points[points.Count - 1] - points[0]).sqrMagnitude < 0.0001f)
             return;
 
@@ -792,16 +865,16 @@ public class VRRoadBuilder : MonoBehaviour
         for (int i = 1; i < points.Count; i++)
         {
             if (SpawnSegment(prefab, points[i - 1], points[i], item, ghostContainer.transform, true,
-                    lanesCount, bridgeCurbs: curbs, markingOffset: markingOffset) == null)
+                    lanesCount, bridgeCurbs: curbs, markingOffset: markingOffset, elevation: elevation) == null)
                 continue;
             markingOffset += Vector3.ProjectOnPlane(points[i] - points[i - 1], Vector3.up).magnitude;
         }
 
         if (ghostContainer.transform.childCount > 0)
-            SpawnStructurePillars(points, ghostContainer.transform, true, item);
+            SpawnStructurePillars(points, ghostContainer.transform, true, item, elevation);
     }
 
-    private static List<Vector3> GetSpanSections(List<Vector3> points, BuildableItem item)
+    private static List<Vector3> GetSpanSections(List<Vector3> points, BuildableItem item, BridgeElevation elevation)
     {
         if (!item.singleSpan) return points;
 
@@ -812,7 +885,11 @@ public class VRRoadBuilder : MonoBehaviour
             : 1;
         var sections = new List<Vector3>(count + 1) { start };
         for (int i = 1; i < count; i++)
-            sections.Add(Vector3.Lerp(start, end, (float)i / count));
+        {
+            Vector3 joint = Vector3.Lerp(start, end, (float)i / count);
+            if (elevation != null) joint.y = elevation.Sample(joint) - item.heightOffset;
+            sections.Add(joint);
+        }
         sections.Add(end);
         return sections;
     }
@@ -830,7 +907,8 @@ public class VRRoadBuilder : MonoBehaviour
             return null;
 
         Vector3 offset = Vector3.up * item.heightOffset;
-        points = GetSpanSections(points, item);
+        BridgeElevation elevation = GetBridgeElevation(points, item, startTarget, endTarget);
+        points = GetSpanSections(points, item, elevation);
         int last = points.Count - 1;
         Vector3 firstDirection = points[1] - points[0];
         Vector3 lastDirection = points[last] - points[last - 1];
@@ -853,7 +931,7 @@ public class VRRoadBuilder : MonoBehaviour
         {
             GameObject built = SpawnSegment(item.finalPrefab, points[i - 1],
                 points[i], item, container.transform, false, lanesCount,
-                previous, i == last ? endTarget : null, curbs, markingOffset);
+                previous, i == last ? endTarget : null, curbs, markingOffset, elevation);
             if (built == null) continue;
             markingOffset += Vector3.ProjectOnPlane(points[i] - points[i - 1], Vector3.up).magnitude;
             var segment = built.GetComponent<RoadSegment>();
@@ -886,7 +964,7 @@ public class VRRoadBuilder : MonoBehaviour
         if (connectedEnd && endTarget.JunctionHost == null)
             previous.GetComponentInParent<RoadSegment>().CloseSeam(previous, endTarget);
 
-        SpawnStructurePillars(points, container.transform, false, item);
+        SpawnStructurePillars(points, container.transform, false, item, elevation);
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(container, item.itemName));
         return container;
     }
@@ -936,7 +1014,8 @@ public class VRRoadBuilder : MonoBehaviour
         return tunnel;
     }
 
-    private void SpawnStructurePillars(List<Vector3> points, Transform parent, bool isGhost, BuildableItem item)
+    private void SpawnStructurePillars(List<Vector3> points, Transform parent, bool isGhost, BuildableItem item,
+        BridgeElevation elevation)
     {
         if (item.snapToTerrain || !item.generatePillars) return;
 
@@ -962,8 +1041,12 @@ public class VRRoadBuilder : MonoBehaviour
             // Seat the flat cap below the deck surface even at its downhill edge.
             float fallAcrossRadius = Mathf.Abs(span.y) / run * diameter * 0.5f;
             Vector3 offset = Vector3.up * (item.heightOffset - fallAcrossRadius - 0.05f);
-            for (int i = 0; i < points.Count; i++)
-                SpawnPillar(points[i] + offset, parent, isGhost, item);
+            foreach (Vector3 joint in points)
+            {
+                Vector3 cap = joint + offset;
+                if (elevation != null) cap.y = elevation.LowestCapHeight(joint, diameter * 0.5f) - 0.05f;
+                SpawnPillar(cap, parent, isGhost, item);
+            }
             return;
         }
 

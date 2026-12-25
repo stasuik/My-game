@@ -239,8 +239,16 @@ public class VRConstructionController : MonoBehaviour
                 Vector3 offset = Vector3.up * currentItem.heightOffset;
                 Vector3 origin = buildPoints[buildPoints.Count - 1];
                 bool alignStart = buildPoints.Count == 1 && startSnap != null && startSnap.Available;
+                bool variableHeight = currentItem.useCarriageway && currentItem.IsSectionedSpan;
+                Vector3 approach = currentHitPoint - origin;
+                Vector3 startForward = alignStart ? startSnap.Forward : Vector3.zero;
+                if (variableHeight)
+                {
+                    approach = Vector3.ProjectOnPlane(approach, Vector3.up);
+                    startForward = Vector3.ProjectOnPlane(startForward, Vector3.up).normalized;
+                }
                 if (alignStart && (endSnap == null || !currentItem.IsSectionedSpan) &&
-                    !roadBuilder.CanAlignSnap(currentHitPoint - origin, startSnap.Forward))
+                    !roadBuilder.CanAlignSnap(approach, startForward))
                 {
                     endSnap = null;
                     lastValidHitPoint = origin;
@@ -255,9 +263,17 @@ public class VRConstructionController : MonoBehaviour
                 if (endSnap != null)
                     currentHitPoint = endSnap.Position - offset;
                 else if (alignStart)
-                    currentHitPoint = origin + startSnap.Forward *
-                        Mathf.Max(0f, Vector3.Dot(currentHitPoint - origin, startSnap.Forward));
-                else if (currentItem.singleSpan)
+                {
+                    float cursorHeight = currentHitPoint.y;
+                    currentHitPoint = origin + startForward *
+                        Mathf.Max(0f, Vector3.Dot(approach, startForward));
+                    if (variableHeight)
+                    {
+                        currentHitPoint.y = cursorHeight;
+                        currentHitPoint.y = roadBuilder.SampleCarriagewayHeight(currentHitPoint, 0f);
+                    }
+                }
+                else if (currentItem.singleSpan && !variableHeight)
                     currentHitPoint.y = initialBuildHeight;
 
                 lastValidHitPoint = currentHitPoint;
@@ -268,7 +284,7 @@ public class VRConstructionController : MonoBehaviour
                     {
                         List<Vector3> preview = new List<Vector3> { buildPoints[0], lastValidHitPoint };
                         roadBuilder.DrawGhostRoad(preview, currentItem, startSnap, endSnap,
-                            buildManager.RoadLanes, buildManager.RoadCurbs);
+                            buildManager.BridgeLanes, buildManager.RoadCurbs);
                         roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
                     }
                 }
@@ -327,7 +343,7 @@ public class VRConstructionController : MonoBehaviour
 
                     roadBuilder.BuildFinalRoad(buildPoints, currentItem, startSnap, endSnap,
                         stretchItem != null ? stretchLanes :
-                            currentItem.IsSectionedSpan && currentItem.useCarriageway ? buildManager.RoadLanes : 1,
+                            currentItem.IsSectionedSpan && currentItem.useCarriageway ? buildManager.BridgeLanes : 1,
                         buildManager.RoadCurbs);
                 }
                 stretchItem = null;
@@ -370,7 +386,7 @@ public class VRConstructionController : MonoBehaviour
         {
             Vector3 direction = candidate.Position - origin;
             bool compatibleProfile = item.useCarriageway && item.IsSectionedSpan
-                ? VRRoadBuilder.TryGetBridgeProfile(startSnap, candidate, buildManager.RoadLanes,
+                ? VRRoadBuilder.TryGetBridgeProfile(startSnap, candidate, buildManager.BridgeLanes,
                     buildManager.RoadCurbs, out _, out _)
                 : candidate.AcceptsLanes(1);
             return compatibleProfile &&
@@ -385,7 +401,7 @@ public class VRConstructionController : MonoBehaviour
             target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap, isEligible: CanConnectEnd);
         if (target != null)
             cursor = target.Position - offset;
-        if (target == null && alignStart && item.singleSpan)
+        if (target == null && alignStart && item.singleSpan && !(item.useCarriageway && item.IsSectionedSpan))
         {
             // Aim at the continuation of the deck, including above the terrain.
             Vector3 axis = startSnap.Forward;
