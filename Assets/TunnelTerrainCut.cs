@@ -122,6 +122,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         float cellX = data.size.x / resolution;
         float cellZ = data.size.z / resolution;
         Vector3 width = right * halfWidth;
+        float alongMargin = (Mathf.Abs(direction.x) * cellX + Mathf.Abs(direction.z) * cellZ) * 0.5f;
+        float acrossMargin = (Mathf.Abs(right.x) * cellX + Mathf.Abs(right.z) * cellZ) * 0.5f;
         Vector3 lower = Vector3.Min(start, end) - new Vector3(Mathf.Abs(width.x), 0f, Mathf.Abs(width.z));
         Vector3 upper = Vector3.Max(start, end) + new Vector3(Mathf.Abs(width.x), 0f, Mathf.Abs(width.z));
         int x0 = Mathf.Clamp(Mathf.FloorToInt((lower.x - terrainOrigin.x) / cellX), 0, resolution - 1);
@@ -139,8 +141,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
                 Vector3 center = terrainOrigin + new Vector3((x + 0.5f) * cellX, 0f, (z + 0.5f) * cellZ);
                 Vector3 delta = center - start;
                 float along = Vector3.Dot(delta, direction);
-                if (along < 0f || along > length ||
-                    Mathf.Abs(Vector3.Dot(delta, right)) > halfWidth) continue;
+                if (along <= -alongMargin || along >= length + alongMargin ||
+                    Mathf.Abs(Vector3.Dot(delta, right)) >= halfWidth + acrossMargin) continue;
 
                 float a = terrainOrigin.y + data.GetHeight(x, z);
                 float b = terrainOrigin.y + data.GetHeight(x + 1, z);
@@ -165,7 +167,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         if (!terrain.TryGetComponent(out TerrainTunnelSurface editable))
             editable = terrain.gameObject.AddComponent<TerrainTunnelSurface>();
         editableData = editable.GetEditableData();
-        CreateSlopeCover(editable, start.y + Height);
+        CreateSlopeCover(editable, start, direction, length);
         CreatePortalTransition(editable, start, direction, length);
         Apply(opened);
         return true;
@@ -419,7 +421,7 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             x < opened.GetLength(1) && z < opened.GetLength(0) && previous[z, x] && !opened[z, x];
     }
 
-    private void CreateSlopeCover(TerrainTunnelSurface editable, float roofHeight)
+    private void CreateSlopeCover(TerrainTunnelSurface editable, Vector3 start, Vector3 forward, float length)
     {
         int resolution = editableData.holesResolution;
         Vector3 size = editableData.size;
@@ -430,6 +432,19 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         var triangles = new List<int>();
         Matrix4x4 toLocal = transform.worldToLocalMatrix;
         Matrix4x4 toLocalNormal = transform.localToWorldMatrix.transpose;
+        Vector3 right = Vector3.Cross(Vector3.up, forward);
+        float halfWidth = Width * 0.5f;
+        var corridor = new[]
+        {
+            new Plane(forward, start),
+            new Plane(-forward, start + forward * length),
+            new Plane(right, start - right * halfWidth),
+            new Plane(-right, start + right * halfWidth)
+        };
+        var roof = new Plane(Vector3.up, start + Vector3.up * Height);
+        var remaining = new List<Vector3>(8);
+        var inside = new List<Vector3>(8);
+        var outside = new List<Vector3>(8);
         for (int z = 0; z < opened.GetLength(0); z++)
             for (int x = 0; x < opened.GetLength(1); x++)
             {
@@ -472,30 +487,58 @@ public sealed class TunnelTerrainCut : MonoBehaviour
 
         void AddClippedTriangle(Vector3 a, Vector3 b, Vector3 c)
         {
+            remaining.Clear();
+            remaining.Add(a);
+            remaining.Add(b);
+            remaining.Add(c);
+            foreach (Plane plane in corridor)
+            {
+                Split(plane);
+                Emit(outside);
+                remaining.Clear();
+                remaining.AddRange(inside);
+                if (remaining.Count < 3) return;
+            }
+
+            Split(roof);
+            Emit(inside);
+        }
+
+        void Split(Plane plane)
+        {
+            inside.Clear();
+            outside.Clear();
+            Vector3 from = remaining[remaining.Count - 1];
+            float fromDistance = plane.GetDistanceToPoint(from);
+            foreach (Vector3 to in remaining)
+            {
+                float toDistance = plane.GetDistanceToPoint(to);
+                if ((fromDistance < 0f && toDistance > 0f) ||
+                    (fromDistance > 0f && toDistance < 0f))
+                {
+                    Vector3 intersection = Vector3.LerpUnclamped(from, to,
+                        fromDistance / (fromDistance - toDistance));
+                    inside.Add(intersection);
+                    outside.Add(intersection);
+                }
+                if (toDistance >= 0f) inside.Add(to);
+                if (toDistance <= 0f) outside.Add(to);
+                from = to;
+                fromDistance = toDistance;
+            }
+        }
+
+        void Emit(List<Vector3> polygon)
+        {
+            if (polygon.Count < 3) return;
             int first = vertices.Count;
-            AppendClippedEdge(c, a);
-            AppendClippedEdge(a, b);
-            AppendClippedEdge(b, c);
+            foreach (Vector3 point in polygon) AddVertex(point);
             for (int i = first + 1; i + 1 < vertices.Count; i++)
             {
                 triangles.Add(first);
                 triangles.Add(i);
                 triangles.Add(i + 1);
             }
-        }
-
-        void AppendClippedEdge(Vector3 from, Vector3 to)
-        {
-            // Exact roof-height vertices are emitted once, as the end of their edge.
-            if ((from.y < roofHeight && to.y > roofHeight) ||
-                (from.y > roofHeight && to.y < roofHeight))
-            {
-                float t = (roofHeight - from.y) / (to.y - from.y);
-                Vector3 intersection = Vector3.LerpUnclamped(from, to, t);
-                intersection.y = roofHeight;
-                AddVertex(intersection);
-            }
-            if (to.y >= roofHeight) AddVertex(to);
         }
 
         void AddVertex(Vector3 position)
@@ -513,23 +556,10 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         int resolution = editableData.holesResolution;
         Vector3 terrainOrigin = surface.GetPosition();
         Vector3 size = editableData.size;
-        Vector3 right = Vector3.Cross(Vector3.up, forward);
         float halfWidth = Width * 0.5f;
         var vertices = new List<Vector3>();
         var uvs = new List<Vector2>();
         var triangles = new List<int>();
-        for (int z = 0; z < opened.GetLength(0); z++)
-            for (int x = 0; x < opened.GetLength(1); x++)
-            {
-                if (!previous[z, x] || opened[z, x]) continue;
-                int gridX = origin.x + x;
-                int gridZ = origin.y + z;
-                AddBoundary(gridX - 1, gridZ, gridX, gridZ, gridX, gridZ + 1);
-                AddBoundary(gridX + 1, gridZ, gridX + 1, gridZ + 1, gridX + 1, gridZ);
-                AddBoundary(gridX, gridZ - 1, gridX + 1, gridZ, gridX, gridZ);
-                AddBoundary(gridX, gridZ + 1, gridX, gridZ + 1, gridX + 1, gridZ + 1);
-            }
-
         AddPortalRoof(start, forward);
         AddPortalRoof(start + forward * length, -forward);
 
@@ -605,29 +635,6 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             return false;
         }
 
-        void AddBoundary(int neighborX, int neighborZ, int ax, int az, int bx, int bz)
-        {
-            if (neighborX < 0 || neighborZ < 0 || neighborX >= resolution || neighborZ >= resolution)
-                return;
-            int x = neighborX - origin.x;
-            int z = neighborZ - origin.y;
-            if (x >= 0 && z >= 0 && x < opened.GetLength(1) && z < opened.GetLength(0) && !opened[z, x])
-                return;
-            if (editableData.IsHole(neighborX, neighborZ)) return;
-
-            Vector3 a = Sample(ax, az);
-            Vector3 b = Sample(bx, bz);
-            // Only join the side of the shell. Leave the cross-section of each portal open.
-            float side = Mathf.Sign(Vector3.Dot((a + b) * 0.5f - start, right));
-            float aDistance = side * Vector3.Dot(a - start, right) - halfWidth;
-            float bDistance = side * Vector3.Dot(b - start, right) - halfWidth;
-            if (Mathf.Max(aDistance, bDistance) <= 0.001f) return;
-            if (aDistance < 0f) a = Vector3.Lerp(a, b, -aDistance / (bDistance - aDistance));
-            if (bDistance < 0f) b = Vector3.Lerp(b, a, -bDistance / (aDistance - bDistance));
-
-            AddQuad(a, b, ShellEdge(a, side), ShellEdge(b, side));
-        }
-
         void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
         {
             int first = vertices.Count;
@@ -641,20 +648,6 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             triangles.Add(first + 1);
             triangles.Add(first + 3);
             triangles.Add(first + 2);
-        }
-
-        Vector3 Sample(int x, int z)
-        {
-            return terrainOrigin + new Vector3((float)x / resolution * size.x,
-                editableData.GetHeight(x, z), (float)z / resolution * size.z);
-        }
-
-        Vector3 ShellEdge(Vector3 point, float side)
-        {
-            float along = Mathf.Clamp(Vector3.Dot(point - start, forward), 0f, length);
-            Vector3 edge = start + forward * along + right * (side * halfWidth);
-            edge.y = Mathf.Clamp(point.y, start.y, start.y + Height);
-            return edge;
         }
 
         void Append(Vector3 point)

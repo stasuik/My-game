@@ -55,6 +55,15 @@ public sealed class TerrainTunnelSurface : MonoBehaviour
     internal Material GetSlopeMaterial()
     {
         if (slopeMaterial != null) return slopeMaterial;
+        Material terrainMaterial = GetComponent<Terrain>().materialTemplate;
+        if (terrainMaterial != null && terrainMaterial.shader.name == "RoadBuilder/Terrain Grass")
+        {
+            slopeMaterial = new Material(terrainMaterial) { name = "Tunnel slope grass" };
+            slopeMaterial.SetTexture("_TerrainHolesTexture", Texture2D.whiteTexture);
+            slopeMaterial.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+            return slopeMaterial;
+        }
+
         Shader shader = Shader.Find("Universal Render Pipeline/Lit");
         if (shader == null) return null;
 
