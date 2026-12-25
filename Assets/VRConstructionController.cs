@@ -19,6 +19,8 @@ public class VRConstructionController : MonoBehaviour
 
     [Header("��������� ����")]
     public float maxBuildDistance = 50f;
+    [Min(1f)] public float maxBridgeEndDistance = 150f;
+    private const float BridgePreviewStep = 0.025f;
 
     private ConstructionState currentState = ConstructionState.Idle;
     private List<Vector3> buildPoints = new List<Vector3>();
@@ -234,21 +236,15 @@ public class VRConstructionController : MonoBehaviour
         {
             if (stretchItem != null)
                 UpdateStretch(isTriggerHeld);
+            else if (currentItem.useCarriageway && currentItem.IsSectionedSpan)
+                UpdateBridgeEnd(currentItem);
             else if (currentItem.isSplineType && TryGetBuildEnd(currentItem, out Vector3 currentHitPoint, out endSnap))
             {
                 Vector3 offset = Vector3.up * currentItem.heightOffset;
                 Vector3 origin = buildPoints[buildPoints.Count - 1];
                 bool alignStart = buildPoints.Count == 1 && startSnap != null && startSnap.Available;
-                bool variableHeight = currentItem.useCarriageway && currentItem.IsSectionedSpan;
-                Vector3 approach = currentHitPoint - origin;
-                Vector3 startForward = alignStart ? startSnap.Forward : Vector3.zero;
-                if (variableHeight)
-                {
-                    approach = Vector3.ProjectOnPlane(approach, Vector3.up);
-                    startForward = Vector3.ProjectOnPlane(startForward, Vector3.up).normalized;
-                }
                 if (alignStart && (endSnap == null || !currentItem.IsSectionedSpan) &&
-                    !roadBuilder.CanAlignSnap(approach, startForward))
+                    !roadBuilder.CanAlignSnap(currentHitPoint - origin, startSnap.Forward))
                 {
                     endSnap = null;
                     lastValidHitPoint = origin;
@@ -263,17 +259,9 @@ public class VRConstructionController : MonoBehaviour
                 if (endSnap != null)
                     currentHitPoint = endSnap.Position - offset;
                 else if (alignStart)
-                {
-                    float cursorHeight = currentHitPoint.y;
-                    currentHitPoint = origin + startForward *
-                        Mathf.Max(0f, Vector3.Dot(approach, startForward));
-                    if (variableHeight)
-                    {
-                        currentHitPoint.y = cursorHeight;
-                        currentHitPoint.y = roadBuilder.SampleCarriagewayHeight(currentHitPoint, 0f);
-                    }
-                }
-                else if (currentItem.singleSpan && !variableHeight)
+                    currentHitPoint = origin + startSnap.Forward *
+                        Mathf.Max(0f, Vector3.Dot(currentHitPoint - origin, startSnap.Forward));
+                else if (currentItem.singleSpan)
                     currentHitPoint.y = initialBuildHeight;
 
                 lastValidHitPoint = currentHitPoint;
@@ -375,13 +363,44 @@ public class VRConstructionController : MonoBehaviour
         return target != null || hitGround;
     }
 
+    private void UpdateBridgeEnd(BuildableItem item)
+    {
+        if (!TryGetBuildEnd(item, out Vector3 cursor, out SnapPoint target)) return;
+
+        Vector3 start = buildPoints[0];
+        Vector3 approach = Vector3.ProjectOnPlane(cursor - start, Vector3.up);
+        if (target == null && startSnap != null && startSnap.Available)
+        {
+            Vector3 axis = Vector3.ProjectOnPlane(startSnap.Forward, Vector3.up).normalized;
+            if (!roadBuilder.CanAlignSnap(approach, axis)) return;
+            Vector3 projected = start + axis * Vector3.Dot(approach, axis);
+            projected.y = cursor.y;
+            projected.y = roadBuilder.SampleCarriagewayHeight(projected, 0f);
+            cursor = projected;
+        }
+
+        if (Vector3.ProjectOnPlane(cursor - start, Vector3.up).sqrMagnitude < 0.0001f) return;
+        if (target == endSnap && lastValidHitPoint != start &&
+            (cursor - lastValidHitPoint).sqrMagnitude < BridgePreviewStep * BridgePreviewStep) return;
+
+        endSnap = target;
+        lastValidHitPoint = cursor;
+        roadBuilder.DrawGhostRoad(new List<Vector3> { start, cursor }, item, startSnap, endSnap,
+            buildManager.BridgeLanes, buildManager.RoadCurbs);
+        roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
+    }
+
     private bool TryGetBuildEnd(BuildableItem item, out Vector3 cursor, out SnapPoint target)
     {
         Vector3 offset = Vector3.up * item.heightOffset;
         Vector3 origin = buildPoints[buildPoints.Count - 1] + offset;
         bool alignStart = buildPoints.Count == 1 && startSnap != null && startSnap.Available;
-        bool hitGround = GetLaserHitPoint(out cursor, out _);
+        float reach = item.useCarriageway && item.IsSectionedSpan
+            ? Mathf.Max(maxBuildDistance, maxBridgeEndDistance)
+            : maxBuildDistance;
+        bool hitGround = GetLaserHitPoint(out cursor, out _, reach);
         Ray ray = new Ray(handTransform.position, handTransform.forward);
+        float snapReach = GetSnapReach(ray, hitGround, cursor, reach);
         bool CanConnectEnd(SnapPoint candidate)
         {
             Vector3 direction = candidate.Position - origin;
@@ -394,8 +413,7 @@ public class VRConstructionController : MonoBehaviour
                 (!alignStart || VRRoadBuilder.HasMatchingSpanAxis(item, direction, startSnap.Forward));
         }
 
-        target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor),
-            startSnap, CanConnectEnd);
+        target = roadBuilder.FindAimedSnapPoint(ray, snapReach, startSnap, CanConnectEnd);
 
         if (target == null && hitGround)
             target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap, isEligible: CanConnectEnd);
@@ -416,7 +434,7 @@ public class VRConstructionController : MonoBehaviour
                 float rayDepth = Vector3.Dot(pointOnAxis - ray.origin, ray.direction);
                 float miss = Vector3.Distance(pointOnAxis, ray.GetPoint(rayDepth));
                 if (distanceAlong >= 0.1f && rayDepth > 0f &&
-                    rayDepth <= GetSnapReach(ray, hitGround, cursor) && miss <= roadBuilder.snapRadius)
+                    rayDepth <= snapReach && miss <= roadBuilder.snapRadius)
                 {
                     cursor = pointOnAxis - offset;
                     return true;
@@ -426,11 +444,12 @@ public class VRConstructionController : MonoBehaviour
         return target != null || hitGround;
     }
 
-    private float GetSnapReach(Ray ray, bool hitGround, Vector3 cursor)
+    private float GetSnapReach(Ray ray, bool hitGround, Vector3 cursor, float? reach = null)
     {
+        float limit = reach ?? maxBuildDistance;
         return hitGround
-            ? Mathf.Min(maxBuildDistance, Vector3.Distance(ray.origin, cursor) + roadBuilder.snapRadius)
-            : maxBuildDistance;
+            ? Mathf.Min(limit, Vector3.Distance(ray.origin, cursor) + roadBuilder.snapRadius)
+            : limit;
     }
 
     private Vector3 GetStretchForward(SnapPoint target)
@@ -545,10 +564,10 @@ public class VRConstructionController : MonoBehaviour
         singleRotationOffset = 0f;
     }
 
-    private bool GetLaserHitPoint(out Vector3 hitPoint, out Vector3 hitNormal)
+    private bool GetLaserHitPoint(out Vector3 hitPoint, out Vector3 hitNormal, float? reach = null)
     {
         Ray ray = new Ray(handTransform.position, handTransform.forward);
-        if (Physics.Raycast(ray, out RaycastHit hit, maxBuildDistance, roadBuilder.terrainLayer))
+        if (Physics.Raycast(ray, out RaycastHit hit, reach ?? maxBuildDistance, roadBuilder.terrainLayer))
         {
             hitPoint = hit.point;
             hitNormal = hit.normal;
