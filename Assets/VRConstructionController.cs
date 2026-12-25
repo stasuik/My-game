@@ -267,7 +267,8 @@ public class VRConstructionController : MonoBehaviour
                     if (buildPoints.Count > 0)
                     {
                         List<Vector3> preview = new List<Vector3> { buildPoints[0], lastValidHitPoint };
-                        roadBuilder.DrawGhostRoad(preview, currentItem);
+                        roadBuilder.DrawGhostRoad(preview, currentItem, startSnap, endSnap,
+                            buildManager.RoadLanes, buildManager.RoadCurbs);
                         roadBuilder.ShowSnapIndicator(endSnap != null ? endSnap : startSnap, true);
                     }
                 }
@@ -325,7 +326,9 @@ public class VRConstructionController : MonoBehaviour
                         buildPoints.Add(lastValidHitPoint);
 
                     roadBuilder.BuildFinalRoad(buildPoints, currentItem, startSnap, endSnap,
-                        stretchItem != null ? stretchLanes : 1);
+                        stretchItem != null ? stretchLanes :
+                            currentItem.IsSectionedSpan && currentItem.useCarriageway ? buildManager.RoadLanes : 1,
+                        buildManager.RoadCurbs);
                 }
                 stretchItem = null;
                 startSnap = endSnap = null;
@@ -341,13 +344,14 @@ public class VRConstructionController : MonoBehaviour
         bool hitGround = GetLaserHitPoint(out cursor, out _);
         Ray ray = new Ray(handTransform.position, handTransform.forward);
         int lanes = item.stretchWithController ? buildManager.RoadLanes : 1;
+        bool inheritsRoadProfile = item.useCarriageway && item.IsSectionedSpan;
         target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor),
-            isEligible: candidate => candidate.AcceptsLanes(lanes));
+            isEligible: candidate => inheritsRoadProfile || candidate.AcceptsLanes(lanes));
 
         Vector3 offset = Vector3.up * item.heightOffset;
         if (target == null && hitGround)
             target = roadBuilder.FindNearestSnapPoint(cursor + offset,
-                isEligible: candidate => candidate.AcceptsLanes(lanes));
+                isEligible: candidate => inheritsRoadProfile || candidate.AcceptsLanes(lanes));
         if (target == null && item.useCarriageway && item.stretchWithController)
             target = roadBuilder.FindAimedJunction(ray, GetSnapReach(ray, hitGround, cursor), buildManager.RoadLanes);
         if (target != null)
@@ -365,7 +369,11 @@ public class VRConstructionController : MonoBehaviour
         bool CanConnectEnd(SnapPoint candidate)
         {
             Vector3 direction = candidate.Position - origin;
-            return candidate.AcceptsLanes(1) &&
+            bool compatibleProfile = item.useCarriageway && item.IsSectionedSpan
+                ? VRRoadBuilder.TryGetBridgeProfile(startSnap, candidate, buildManager.RoadLanes,
+                    buildManager.RoadCurbs, out _, out _)
+                : candidate.AcceptsLanes(1);
+            return compatibleProfile &&
                 VRRoadBuilder.HasMatchingSpanAxis(item, direction, -candidate.Forward) &&
                 (!alignStart || VRRoadBuilder.HasMatchingSpanAxis(item, direction, startSnap.Forward));
         }

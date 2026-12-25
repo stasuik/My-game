@@ -32,12 +32,15 @@ public sealed class RoadCarriageway : MonoBehaviour
     private Material[] materials;
     private MeshCollider roadCollider;
     private RoadSegment segment;
+    private bool isBridgeDeck;
+    private float markingOffset;
 
     public void SetPath(Vector3 start, Vector3 direction, float distance, float angle,
         int lanes, bool curbs, out Vector3 end, out Vector3 endForward,
         System.Func<Vector3, float> groundHeight = null, float? endHeight = null,
-        SnapPoint startSnap = null, SnapPoint endSnap = null)
+        SnapPoint startSnap = null, SnapPoint endSnap = null, float markingOffset = 0f)
     {
+        this.markingOffset = markingOffset;
         transform.position = start;
         forward = direction.normalized;
         right = Vector3.Cross(Vector3.up, forward).normalized;
@@ -80,15 +83,16 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     private void OnEnable()
     {
-        if (segment != null) ActiveRoads.Add(this);
+        if (segment != null && !isBridgeDeck) ActiveRoads.Add(this);
     }
 
     private void OnDisable() => ActiveRoads.Remove(this);
 
-    public void Attach(RoadSegment roadSegment)
+    public void Attach(RoadSegment roadSegment, bool isBridgeDeck = false)
     {
         segment = roadSegment;
-        if (isActiveAndEnabled) ActiveRoads.Add(this);
+        this.isBridgeDeck = isBridgeDeck;
+        if (isActiveAndEnabled && !isBridgeDeck) ActiveRoads.Add(this);
         roadCollider = gameObject.AddComponent<MeshCollider>();
         roadCollider.sharedMesh = mesh;
 
@@ -102,7 +106,7 @@ public sealed class RoadCarriageway : MonoBehaviour
 
     public bool ApplySettings(int lanes, bool curbs, IHistoryManager history = null)
     {
-        if (segment == null || !isActiveAndEnabled) return false;
+        if (segment == null || !isActiveAndEnabled || isBridgeDeck) return false;
         lanes = Mathf.Clamp(lanes, 1, 3);
         if (lanes == Lanes && curbs == Curbs) return false;
         if (lanes != Lanes && HasConnectedJunction()) return false;
@@ -429,7 +433,8 @@ public sealed class RoadCarriageway : MonoBehaviour
             }
 
             // Anchor dashes to the start of the road so they keep their phase across openings.
-            for (float dash = Mathf.Floor(from / 4f) * 4f; dash < to; dash += 4f)
+            float firstDash = Mathf.Floor((from + markingOffset) / 4f) * 4f - markingOffset;
+            for (float dash = firstDash; dash < to; dash += 4f)
             {
                 float start = Mathf.Max(from, dash);
                 float end = Mathf.Min(to, dash + 2f);
