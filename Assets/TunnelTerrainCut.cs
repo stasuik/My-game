@@ -20,6 +20,13 @@ public sealed class TunnelTerrainCut : MonoBehaviour
     private bool[,] opened;
     private GameObject slopeCover;
     private Mesh slopeMesh;
+    private TerrainTunnelSurface slopeSurface;
+    private RoadSegment segment;
+    private Vector3 cutStart;
+    private Vector3 cutForward;
+    private float cutLength;
+    private float startExtension = -1f;
+    private float endExtension = -1f;
     private GameObject portalTransition;
     private Mesh portalMesh;
     private Mesh exteriorMesh;
@@ -167,7 +174,12 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         if (!terrain.TryGetComponent(out TerrainTunnelSurface editable))
             editable = terrain.gameObject.AddComponent<TerrainTunnelSurface>();
         editableData = editable.GetEditableData();
-        CreateSlopeCover(editable, start, direction, length);
+        slopeSurface = editable;
+        segment = GetComponent<RoadSegment>();
+        cutStart = start;
+        cutForward = direction;
+        cutLength = length;
+        RefreshSlopeCover();
         CreatePortalTransition(editable, start, direction, length);
         Apply(opened);
         return true;
@@ -421,6 +433,46 @@ public sealed class TunnelTerrainCut : MonoBehaviour
             x < opened.GetLength(1) && z < opened.GetLength(0) && previous[z, x] && !opened[z, x];
     }
 
+    private void LateUpdate()
+    {
+        if (segment != null && slopeSurface != null) RefreshSlopeCover();
+    }
+
+    private void RefreshSlopeCover()
+    {
+        float before = ConnectedTunnelLength(segment != null ? segment.StartPoint : null);
+        float after = ConnectedTunnelLength(segment != null ? segment.EndPoint : null);
+        if (before == startExtension && after == endExtension) return;
+        startExtension = before;
+        endExtension = after;
+
+        if (slopeCover != null) slopeCover.SetActive(false);
+        if (Application.isPlaying)
+        {
+            Destroy(slopeCover);
+            Destroy(slopeMesh);
+        }
+        else
+        {
+            DestroyImmediate(slopeCover);
+            DestroyImmediate(slopeMesh);
+        }
+        slopeCover = null;
+        slopeMesh = null;
+        CreateSlopeCover(slopeSurface, cutStart, cutForward, cutLength);
+    }
+
+    private float ConnectedTunnelLength(SnapPoint point)
+    {
+        if (point == null || point.ConnectedTo == null) return 0f;
+        SnapPoint peer = point.ConnectedTo;
+        var neighbor = peer.GetComponentInParent<TunnelTerrainCut>();
+        var road = peer.GetComponentInParent<RoadSegment>();
+        if (neighbor == null || neighbor.Surface != surface || road == null ||
+            road.StartPoint == null || road.EndPoint == null) return 0f;
+        return Vector3.Distance(road.StartPoint.Position, road.EndPoint.Position);
+    }
+
     private void CreateSlopeCover(TerrainTunnelSurface editable, Vector3 start, Vector3 forward, float length)
     {
         int resolution = editableData.holesResolution;
@@ -436,8 +488,8 @@ public sealed class TunnelTerrainCut : MonoBehaviour
         float halfWidth = Width * 0.5f;
         var corridor = new[]
         {
-            new Plane(forward, start),
-            new Plane(-forward, start + forward * length),
+            new Plane(forward, start - forward * startExtension),
+            new Plane(-forward, start + forward * (length + endExtension)),
             new Plane(right, start - right * halfWidth),
             new Plane(-right, start + right * halfWidth)
         };

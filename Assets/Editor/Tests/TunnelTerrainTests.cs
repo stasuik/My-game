@@ -25,18 +25,28 @@ namespace Tests.Editor
 
                 var initialCut = first.AddComponent<TunnelTerrainCut>();
                 Assert.That(initialCut.TryOpen(terrain, start, join), Is.True);
+                var seamRay = new Ray(new Vector3(32f, 4f, 16.75f), Vector3.down);
+                Assert.That(first.GetComponentInChildren<MeshCollider>().Raycast(seamRay, out _, 5f), Is.True);
                 Assert.That(nextSegment.StartPoint.Connect(firstSegment.EndPoint), Is.True);
                 Assert.That(extension.AddComponent<TunnelTerrainCut>().TryOpen(terrain, join, end, initialCut), Is.True);
                 var command = new RoadBuilder.Core.History.SpawnObjectCommand(extension);
+                first.SendMessage("LateUpdate");
+                MeshCollider firstCover = first.GetComponentInChildren<MeshCollider>();
+                Assert.That(firstCover != null && firstCover.Raycast(seamRay, out _, 5f), Is.False);
                 Assert.That(terrain.terrainData.IsHole(32, 16), Is.True);
                 Assert.That(terrain.terrainData.IsHole(32, 17), Is.True);
 
                 Assert.That(command.Undo(), Is.True);
                 Assert.That(firstSegment.EndPoint.Available, Is.True);
+                first.SendMessage("LateUpdate");
+                Assert.That(first.GetComponentInChildren<MeshCollider>().Raycast(seamRay, out _, 5f), Is.True);
                 Assert.That(terrain.terrainData.IsHole(32, 16), Is.True);
                 Assert.That(terrain.terrainData.IsHole(32, 17), Is.False);
                 Assert.That(command.Execute(), Is.True);
                 Assert.That(firstSegment.EndPoint.ConnectedTo, Is.SameAs(nextSegment.StartPoint));
+                first.SendMessage("LateUpdate");
+                firstCover = first.GetComponentInChildren<MeshCollider>();
+                Assert.That(firstCover != null && firstCover.Raycast(seamRay, out _, 5f), Is.False);
                 Assert.That(terrain.terrainData.IsHole(32, 17), Is.True);
             }
             finally
