@@ -15,8 +15,8 @@ MonoBehaviour:
   itemName: "\u0428\u043B\u0430\u0433\u0431\u0430\u0443\u043C"
   previewIcon: {fileID: 21300000, guid: ae6aa02480f35e94a8562a00755e4201, type: 3}
   category: 0
-  finalPrefab: {fileID: 919132149155446097, guid: fec7089ccdbb56c4fa63b4f403a9fd8a, type: 3}
-  ghostPrefab: {fileID: 919132149155446097, guid: fec7089ccdbb56c4fa63b4f403a9fd8a, type: 3}
+  finalPrefab: {fileID: 5837901231264735401, guid: 0faa19e8aa8f6954f97938b88d7554ba, type: 3}
+  ghostPrefab: {fileID: 5837901231264735401, guid: 0faa19e8aa8f6954f97938b88d7554ba, type: 3}
   isSplineType: 0
   snapToTerrain: 1
   stepDistance: 2.8

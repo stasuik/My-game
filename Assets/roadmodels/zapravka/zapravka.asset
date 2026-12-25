@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   itemName: "\u0417\u0430\u043F\u0440\u0430\u0432\u043A\u0430"
   previewIcon: {fileID: 0}
-  finalPrefab: {fileID: 919132149155446097, guid: c58af7e325b26854fa0ccfe983f84c72, type: 3}
-  ghostPrefab: {fileID: 919132149155446097, guid: c58af7e325b26854fa0ccfe983f84c72, type: 3}
+  finalPrefab: {fileID: 5837901231264735401, guid: 4f5b7973ab0087940adbe6137dee7b1a, type: 3}
+  ghostPrefab: {fileID: 5837901231264735401, guid: 4f5b7973ab0087940adbe6137dee7b1a, type: 3}
   isSplineType: 0
   snapToTerrain: 1
   stepDistance: 2.8

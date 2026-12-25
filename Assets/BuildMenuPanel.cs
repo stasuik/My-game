@@ -486,7 +486,8 @@ public class BuildMenuPanel : MonoBehaviour
         if (buildManager == null || buildManager.catalog == null) return list;
         foreach (BuildableItem it in buildManager.catalog)
         {
-            if (it == null || (it.finalPrefab == null && !it.useIntersection && !it.useCarriageway) || it.ResolvedCategory != category)
+            if (it == null || it.useIntersection || (it.finalPrefab == null && !it.useCarriageway) ||
+                it.ResolvedCategory != category)
                 continue;
             string label = string.IsNullOrEmpty(it.itemName) ? it.name : it.itemName;
             list.Add(new Entry { label = label, iconKey = IconKey(label), item = it });
