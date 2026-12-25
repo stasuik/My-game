@@ -714,30 +714,32 @@ public class VRRoadBuilder : MonoBehaviour
 
         ghostContainer = new GameObject("[GHOST_STRUCTURE]");
 
-        if (item.singleSpan)
-        {
-            SpawnSegment(
-                prefab,
-                points[0], points[points.Count - 1], item, ghostContainer.transform, true);
-            if (!item.snapToTerrain && item.generatePillars)
-                SpawnPillarsAlongSpan(points[0], points[points.Count - 1],
-                    ghostContainer.transform, true, item);
+        points = GetSpanSections(points, item);
+        if (item.singleSpan && (points[points.Count - 1] - points[0]).sqrMagnitude < 0.0001f)
             return;
-        }
 
         for (int i = 1; i < points.Count; i++)
         {
             SpawnSegment(prefab, points[i - 1], points[i], item, ghostContainer.transform, true);
         }
 
-        if (!item.snapToTerrain && item.generatePillars)
-        {
-            for (int i = 1; i < points.Count; i++)
-            {
-                var (pos, _) = CalculateSegmentTransform(points[i - 1], points[i], item);
-                SpawnPillar(pos, ghostContainer.transform, true, item);
-            }
-        }
+        SpawnStructurePillars(points, ghostContainer.transform, true, item);
+    }
+
+    private static List<Vector3> GetSpanSections(List<Vector3> points, BuildableItem item)
+    {
+        if (!item.singleSpan) return points;
+
+        Vector3 start = points[0];
+        Vector3 end = points[points.Count - 1];
+        int count = item.maxSpanSectionLength > 0f
+            ? Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(start, end) / item.maxSpanSectionLength))
+            : 1;
+        var sections = new List<Vector3>(count + 1) { start };
+        for (int i = 1; i < count; i++)
+            sections.Add(Vector3.Lerp(start, end, (float)i / count));
+        sections.Add(end);
+        return sections;
     }
 
     public GameObject BuildFinalRoad(List<Vector3> points, BuildableItem item,
@@ -750,9 +752,10 @@ public class VRRoadBuilder : MonoBehaviour
             return null;
 
         Vector3 offset = Vector3.up * item.heightOffset;
+        points = GetSpanSections(points, item);
         int last = points.Count - 1;
-        Vector3 firstDirection = points[item.singleSpan ? last : 1] - points[0];
-        Vector3 lastDirection = points[last] - points[item.singleSpan ? 0 : last - 1];
+        Vector3 firstDirection = points[1] - points[0];
+        Vector3 lastDirection = points[last] - points[last - 1];
         if (item.useCarriageway)
         {
             firstDirection = Vector3.ProjectOnPlane(firstDirection, Vector3.up);
@@ -767,8 +770,7 @@ public class VRRoadBuilder : MonoBehaviour
         SnapPoint previous = startTarget;
         for (int i = 1; i < points.Count; i++)
         {
-            if (item.singleSpan) i = points.Count - 1;
-            GameObject built = SpawnSegment(item.finalPrefab, points[item.singleSpan ? 0 : i - 1],
+            GameObject built = SpawnSegment(item.finalPrefab, points[i - 1],
                 points[i], item, container.transform, false, lanesCount,
                 previous, i == last ? endTarget : null);
             if (built == null) continue;
@@ -799,19 +801,7 @@ public class VRRoadBuilder : MonoBehaviour
         if (connectedEnd && endTarget.JunctionHost == null)
             previous.GetComponentInParent<RoadSegment>().CloseSeam(previous, endTarget);
 
-        if (item.singleSpan)
-        {
-            if (!item.snapToTerrain && item.generatePillars)
-                SpawnPillarsAlongSpan(points[0], points[points.Count - 1], container.transform, false, item);
-        }
-        else if (!item.snapToTerrain && item.generatePillars)
-        {
-            for (int i = 1; i < points.Count; i++)
-            {
-                var (pos, _) = CalculateSegmentTransform(points[i - 1], points[i], item);
-                SpawnPillar(pos, container.transform, false, item);
-            }
-        }
+        SpawnStructurePillars(points, container.transform, false, item);
         UndoRedoManager.Instance.RegisterCommand(new SpawnObjectCommand(container, item.itemName));
         return container;
     }
@@ -861,10 +851,44 @@ public class VRRoadBuilder : MonoBehaviour
         return tunnel;
     }
 
+    private void SpawnStructurePillars(List<Vector3> points, Transform parent, bool isGhost, BuildableItem item)
+    {
+        if (item.snapToTerrain || !item.generatePillars) return;
+
+        if (item.singleSpan)
+        {
+            if (item.maxSpanSectionLength <= 0f)
+            {
+                SpawnPillarsAlongSpan(points[0], points[points.Count - 1], parent, isGhost, item);
+                return;
+            }
+
+            // Seat the pillar caps inside the deck, below the driving surface.
+            Vector3 offset = Vector3.up * (item.heightOffset - 0.05f);
+            for (int i = 0; i < points.Count; i++)
+                SpawnPillar(points[i] + offset, parent, isGhost, item);
+            return;
+        }
+
+        for (int i = 1; i < points.Count; i++)
+        {
+            var (position, _) = CalculateSegmentTransform(points[i - 1], points[i], item);
+            SpawnPillar(position, parent, isGhost, item);
+        }
+    }
+
     private void SpawnPillar(Vector3 position, Transform parent, bool isGhost, BuildableItem item)
     {
-        if (!Physics.Raycast(position, Vector3.down, out RaycastHit hit, 200f, terrainLayer))
+        var ray = new Ray(position, Vector3.down);
+        RaycastHit hit;
+        if (terrain != null && terrain.TryGetComponent<TerrainCollider>(out var ground))
+        {
+            if (!ground.Raycast(ray, out hit, 200f)) return;
+        }
+        else if (!Physics.Raycast(ray, out hit, 200f, terrainLayer, QueryTriggerInteraction.Ignore))
+        {
             return;
+        }
         float d = hit.distance;
         if (d < item.minPillarHeight) return;
 
@@ -874,10 +898,11 @@ public class VRRoadBuilder : MonoBehaviour
         {
             GameObject p = Instantiate(bridgePillarPrefab, pPos, Quaternion.identity, parent);
             Vector3 s = p.transform.localScale;
-            p.transform.localScale = new Vector3(s.x, d, s.z);
+            // The generated pillar prefab is based on a Unity cylinder, two units tall.
+            p.transform.localScale = new Vector3(s.x, d * 0.5f, s.z);
             if (isGhost)
             {
-                foreach (var col in p.GetComponentsInChildren<Collider>()) Destroy(col);
+                foreach (var col in p.GetComponentsInChildren<Collider>()) col.enabled = false;
             }
             else
             {
@@ -897,7 +922,7 @@ public class VRRoadBuilder : MonoBehaviour
                 p.GetComponent<MeshRenderer>().material = item.pillarMaterial;
             if (isGhost)
             {
-                Destroy(p.GetComponent<Collider>());
+                p.GetComponent<Collider>().enabled = false;
                 SetTransparent(p);
             }
             else

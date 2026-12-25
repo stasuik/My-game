@@ -63,6 +63,8 @@ public class BuildableItem : ScriptableObject
     public float minPillarHeight = 1.5f;
     public Material pillarMaterial;
     public bool singleSpan = false;
+    [Tooltip("Maximum section length for a straight span. Zero uses one section.")]
+    [Min(0f)] public float maxSpanSectionLength;
 
     public BuildCategory ResolvedCategory
     {
