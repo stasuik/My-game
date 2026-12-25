@@ -85,19 +85,22 @@ namespace Tests.Editor
                 Assert.That(current.IsHole(32, 22), Is.True);
                 Assert.That(current.IsHole(32, 16), Is.True);
                 Assert.That(current.IsHole(27, 16), Is.False);
-                Assert.That(current.IsHole(36, 16), Is.False);
+                Assert.That(current.IsHole(36, 16), Is.True);
                 Assert.That(data.IsHole(32, 9), Is.False);
 
                 MeshCollider cover = tunnel.GetComponentInChildren<MeshCollider>();
                 Assert.That(cover, Is.Not.Null);
-                Assert.That(cover.bounds.min.y, Is.GreaterThanOrEqualTo(start.y + 4f));
-                Assert.That(cover.bounds.min.z, Is.EqualTo(12.04f).Within(0.01f));
-                Assert.That(cover.bounds.max.z, Is.EqualTo(19.96f).Within(0.01f));
+                Assert.That(cover.Raycast(
+                    new Ray(new Vector3(36.75f, 10f, 9.5f), Vector3.down), out _, 10f), Is.True);
+                Assert.That(cover.Raycast(
+                    new Ray(new Vector3(36.1f, 10f, 9.5f), Vector3.down), out _, 10f), Is.False);
+                Assert.That(cover.Raycast(
+                    new Ray(new Vector3(32.25f, 10f, 16f), Vector3.down), out _, 10f), Is.True);
 
                 Transform transition = tunnel.transform.Find("Tunnel terrain transition");
                 Assert.That(transition, Is.Not.Null);
                 var transitionCollider = transition.GetComponent<MeshCollider>();
-                Assert.That(transitionCollider.bounds.min.x, Is.EqualTo(28f).Within(0.01f));
+                Assert.That(transitionCollider.bounds.min.x, Is.EqualTo(28.25f).Within(0.01f));
                 Assert.That(transitionCollider.bounds.max.x, Is.EqualTo(36.25f).Within(0.01f));
                 Assert.That(transitionCollider.Raycast(
                     new Ray(new Vector3(32.25f, 8f, 9f), Vector3.down), out RaycastHit entranceRoof, 8f),

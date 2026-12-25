@@ -3,6 +3,7 @@ Shader "RoadBuilder/Terrain Grass"
     Properties
     {
         [NoScaleOffset] _BaseMap("Grass Texture", 2D) = "white" {}
+        [HideInInspector] _Cull("Cull", Float) = 2
         _TileSize("Tile Size (m)", Float) = 2
         [HideInInspector] _TerrainHolesTexture("Terrain Holes", 2D) = "white" {}
     }
@@ -14,6 +15,7 @@ Shader "RoadBuilder/Terrain Grass"
         Pass
         {
             Name "ForwardLit"
+            Cull [_Cull]
             Tags { "LightMode" = "UniversalForwardOnly" }
 
             HLSLPROGRAM
