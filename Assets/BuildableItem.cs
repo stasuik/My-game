@@ -65,6 +65,7 @@ public class BuildableItem : ScriptableObject
     public bool singleSpan = false;
     [Tooltip("Maximum section length for a straight span. Zero uses one section.")]
     [Min(0f)] public float maxSpanSectionLength;
+    public bool IsSectionedSpan => singleSpan && maxSpanSectionLength > 0f;
 
     public BuildCategory ResolvedCategory
     {

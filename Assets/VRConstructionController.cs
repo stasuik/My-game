@@ -239,7 +239,8 @@ public class VRConstructionController : MonoBehaviour
                 Vector3 offset = Vector3.up * currentItem.heightOffset;
                 Vector3 origin = buildPoints[buildPoints.Count - 1];
                 bool alignStart = buildPoints.Count == 1 && startSnap != null && startSnap.Available;
-                if (alignStart && !roadBuilder.CanAlignSnap(currentHitPoint - origin, startSnap.Forward))
+                if (alignStart && (endSnap == null || !currentItem.IsSectionedSpan) &&
+                    !roadBuilder.CanAlignSnap(currentHitPoint - origin, startSnap.Forward))
                 {
                     endSnap = null;
                     lastValidHitPoint = origin;
@@ -361,17 +362,19 @@ public class VRConstructionController : MonoBehaviour
         bool alignStart = buildPoints.Count == 1 && startSnap != null && startSnap.Available;
         bool hitGround = GetLaserHitPoint(out cursor, out _);
         Ray ray = new Ray(handTransform.position, handTransform.forward);
+        bool CanConnectEnd(SnapPoint candidate)
+        {
+            Vector3 direction = candidate.Position - origin;
+            return candidate.AcceptsLanes(1) &&
+                VRRoadBuilder.HasMatchingSpanAxis(item, direction, -candidate.Forward) &&
+                (!alignStart || VRRoadBuilder.HasMatchingSpanAxis(item, direction, startSnap.Forward));
+        }
+
         target = roadBuilder.FindAimedSnapPoint(ray, GetSnapReach(ray, hitGround, cursor),
-            startSnap, candidate =>
-            {
-                Vector3 direction = candidate.Position - origin;
-                return candidate.AcceptsLanes(1) && SnapPoint.HasMatchingAxis(direction, -candidate.Forward) &&
-                    (!alignStart || SnapPoint.HasMatchingAxis(direction, startSnap.Forward));
-            });
+            startSnap, CanConnectEnd);
 
         if (target == null && hitGround)
-            target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap,
-                origin, alignStart ? startSnap.Forward : Vector3.zero, candidate => candidate.AcceptsLanes(1));
+            target = roadBuilder.FindNearestSnapPoint(cursor + offset, startSnap, isEligible: CanConnectEnd);
         if (target != null)
             cursor = target.Position - offset;
         if (target == null && alignStart && item.singleSpan)

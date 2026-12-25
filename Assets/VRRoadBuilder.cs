@@ -170,6 +170,22 @@ public class VRRoadBuilder : MonoBehaviour
             Vector3.Angle(approach, alignedDirection) <= maxSnapTurnAngle;
     }
 
+    public static bool HasMatchingSpanAxis(BuildableItem item, Vector3 direction, Vector3 targetDirection)
+    {
+        if (item.IsSectionedSpan)
+        {
+            direction = Vector3.ProjectOnPlane(direction, Vector3.up);
+            targetDirection = Vector3.ProjectOnPlane(targetDirection, Vector3.up);
+        }
+        return SnapPoint.HasMatchingAxis(direction, targetDirection);
+    }
+
+    private static Vector3 GetSpanEndForward(BuildableItem item, Vector3 forward, SnapPoint target)
+    {
+        return item.IsSectionedSpan && target != null &&
+            HasMatchingSpanAxis(item, forward, target.Forward) ? target.Forward : forward;
+    }
+
     public SnapPoint FindNearestSnapPoint(Vector3 position, SnapPoint exclude = null,
         Vector3? origin = null, Vector3 requiredForward = default, System.Predicate<SnapPoint> isEligible = null)
     {
@@ -469,7 +485,14 @@ public class VRRoadBuilder : MonoBehaviour
         {
             var segment = seg.GetComponent<RoadSegment>();
             if (segment == null) segment = seg.AddComponent<RoadSegment>();
-            segment.Initialize(start, end, lanesCount);
+            if (item.IsSectionedSpan)
+            {
+                Vector3 startForward = GetSpanEndForward(item, direction, startSnap);
+                Vector3 endForward = GetSpanEndForward(item, -direction, endSnap);
+                segment.Initialize(start, end, startForward, -endForward, lanesCount);
+            }
+            else
+                segment.Initialize(start, end, lanesCount);
             foreach (var r in seg.GetComponentsInChildren<MeshRenderer>())
                 if (r.gameObject.GetComponent<Collider>() == null)
                     r.gameObject.AddComponent<MeshCollider>();
@@ -761,8 +784,10 @@ public class VRRoadBuilder : MonoBehaviour
             firstDirection = Vector3.ProjectOnPlane(firstDirection, Vector3.up);
             lastDirection = Vector3.ProjectOnPlane(lastDirection, Vector3.up);
         }
-        if ((startTarget != null && !startTarget.MatchesEnd(points[0] + offset, firstDirection)) ||
-            (endTarget != null && !endTarget.MatchesEnd(points[last] + offset, -lastDirection)))
+        if ((startTarget != null && !startTarget.MatchesEnd(points[0] + offset,
+                GetSpanEndForward(item, firstDirection, startTarget))) ||
+            (endTarget != null && !endTarget.MatchesEnd(points[last] + offset,
+                GetSpanEndForward(item, -lastDirection, endTarget))))
             return null;
 
         GameObject container = new GameObject("Built_" + item.itemName);
@@ -776,8 +801,10 @@ public class VRRoadBuilder : MonoBehaviour
             if (built == null) continue;
             var segment = built.GetComponent<RoadSegment>();
             bool connected = ConnectRoadEnd(segment.StartPoint, previous);
-            if (previous != null && previous.JunctionHost != null && !connected)
+            if (!connected && previous != null &&
+                (previous.JunctionHost != null || item.IsSectionedSpan))
             {
+                container.SetActive(false);
                 Destroy(container);
                 return null;
             }
@@ -792,7 +819,8 @@ public class VRRoadBuilder : MonoBehaviour
         }
 
         bool connectedEnd = ConnectRoadEnd(previous, endTarget);
-        if (endTarget != null && endTarget.JunctionHost != null && !connectedEnd)
+        if (!connectedEnd && endTarget != null &&
+            (endTarget.JunctionHost != null || item.IsSectionedSpan))
         {
             container.SetActive(false);
             Destroy(container);
